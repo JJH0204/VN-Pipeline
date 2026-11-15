@@ -17,7 +17,7 @@
 <h3>풀 도트 게임용 캐릭터 시트 (터미널)</h3>
 <p>탑다운 게임에 넣을 작은 캐릭터(예: 키 40픽셀)의 걷기·공격 시트는 터미널 명령 세 개로 만듭니다. 그림은 도트 LoRA로 <strong>크게</strong> 그리고, 후처리가 게임 속 픽셀 크기로 줄입니다(처음부터 작게 그리면 뭉개집니다).</p>
 <ol>
-  <li><code>python3 vn.py pose row walk --dir right --base</code> — 포즈 한 줄(기준 프레임 1칸 + 걷기 6프레임)을 포즈 라이브러리에 저장합니다. <code>pose row turnaround</code>는 정면·옆·뒤 3칸(기준 디자인용).</li>
+  <li><code>python3 vn.py pose row walk --dir right --base</code> — 포즈 한 줄(기준 프레임 1칸 + 걷기 6프레임)을 포즈 라이브러리에 저장합니다. <code>pose row turnaround</code>는 정면·옆·뒤 3칸(기준 디자인용). <code>--heads 2.2</code>를 붙이면 SD(2~4등신) 뼈대가 됩니다.</li>
   <li><code>python3 vn.py prompt "캐릭터 태그…" --pose poses/pose_….png --lora SakuLike_ILXL.safetensors:1.0 --fast --no-hands --no-face --cutout</code> — 그 포즈로 한 줄을 한 장에 그리고 배경을 지웁니다(생성 탭에서 같은 포즈·LoRA로 그려도 되지만 배경 제거는 터미널의 <code>--cutout</code>만 됩니다).</li>
   <li><code>python3 vn.py px sprite 줄그림.png --cells 7 --drop-base --height 40 --palette 팔레트.hex --outline 0d0b0a --cell 48x56 --out 시트.png</code> — 실제 픽셀 크기로 줄이고(PixelOE), 팔레트 파일의 색만 쓰고, 알파를 1비트로 자르고, 발 바닥선과 머리 중심으로 칸에 정렬해 시트 PNG + JSON(프레임 위치·시간·피벗) + 확인용 그림을 저장합니다.</li>
 </ol>

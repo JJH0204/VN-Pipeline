@@ -356,9 +356,12 @@ def pose_main(argv):
     r.add_argument("--base", action="store_true",
                    help="맨 앞에 서 있는 기준 프레임을 붙임 (줄끼리 캐릭터 크기를 맞추는 기준, px sprite 가 씀)")
     r.add_argument("--cell", type=int, default=288, metavar="px", help="칸 가로 (기본 288, 세로는 1.5배)")
+    r.add_argument("--heads", type=float, metavar="2~4", help="SD 비율 뼈대 (예: 2.5등신). 생략하면 약 7등신")
     a = ap.parse_args(argv)
 
     if a.cmd == "row":
+        if a.heads:
+            sheetlib.set_heads(a.heads)
         if a.motion == "turnaround":
             cells, origin = sheetlib.TURNAROUND, "turnaround down·right·up"
         else:
@@ -366,6 +369,7 @@ def pose_main(argv):
                 ap.error("--frames 는 2~7")
             cells = sheetlib.row_cells(a.motion, a.dir, a.frames, a.base)
             origin = f"{a.motion} {a.dir} {a.frames}f" + (" +base" if a.base else "")
+        origin += f" {a.heads:g}등신" if a.heads else ""
         kp, (W, H) = sheetlib.cells_pose(cells, a.cell)
         meta = poselib.save_pose({"source": "3d", "origin": origin, "width": W, "height": H, "hands": False},
                                  keypoints=kp)

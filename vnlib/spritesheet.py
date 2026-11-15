@@ -55,6 +55,17 @@ THIGH, SHIN = 0.24, 0.23
 UPPER, FORE = 0.15, 0.14
 GROUND = 0.95         # 칸 안의 바닥선 (세로 비율)
 FIG_H = 0.86          # 서 있을 때 키가 칸 높이에서 차지하는 비율
+HEAD = 1.0            # 머리 배율 (set_heads 가 바꿈)
+
+
+def set_heads(heads):
+    """SD(2~4등신) 뼈대로 바꾼다: 머리가 커지고 목이 없어지고 몸통·팔다리가 짧아진다. 프로세스 전체에 적용 (vn.py pose row --heads).
+    기본 뼈대는 약 7등신. 실측: 7등신 뼈대에 'chibi' 태그만 붙이면 뼈대가 이겨 6등신으로 나온다."""
+    global HEAD, TORSO, THIGH, SHIN, UPPER, FORE
+    if not 2 <= heads <= 4:
+        raise SheetError("--heads 는 2~4")
+    HEAD, body = 7 / heads, 1 - 1 / heads
+    TORSO, THIGH, SHIN, UPPER, FORE = body * 0.55, body * 0.23, body * 0.22, body * 0.2, body * 0.18
 
 ZERO = {"torso": 0.0, "thR": 0.0, "thL": 0.0, "knR": 0.0, "knL": 0.0, "arR": 8.0, "arL": 8.0,
         "elR": 10.0, "elL": 10.0, "abR": 6.0, "abL": 6.0, "fall": 0.0, "bob": 0.0, "head": 0.0}
@@ -160,6 +171,7 @@ def skeleton(a):
     hf = (0.0, -math.sin(hd), math.cos(hd))               # 얼굴 앞 방향
 
     def at(base, lat=0.0, up=0.0, fwd=0.0):
+        lat, up, fwd = lat * HEAD, (up - 0.05) * HEAD + 0.05 / HEAD, fwd * HEAD  # 0.05 = 목 길이: 머리가 클수록 짧아진다
         return (base[0] + lat, base[1] + up * hu[1] + fwd * hf[1], base[2] + up * hu[2] + fwd * hf[2])
 
     sh_r = (-SHOULDER_W, neck[1] - 0.01, neck[2])

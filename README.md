@@ -114,6 +114,7 @@ scripts/stop_studio.sh
 ```bash
 # 1) 포즈 한 줄 만들기 (input/poses/ 에 저장되고 이름을 알려 줌)
 python3 vn.py pose row turnaround                    # 서 있는 정면·옆·뒤 3칸: 기준 디자인
+python3 vn.py pose row turnaround --heads 2.2        # SD(2~4등신) 뼈대. 실측: 7등신 뼈대에 chibi 태그만 붙이면 6등신으로 나온다
 python3 vn.py pose row walk --dir right --base       # 기준 프레임 1칸 + 걷기 6프레임
 
 # 2) 그 포즈로 한 장에 한 줄 그리기 (도트 LoRA, 얼굴·손 보정 없이, 배경 제거)
@@ -233,7 +234,7 @@ python3 vn.py prompt "waving, park, cherry blossoms" --char haru
 | `tag` | 이미지에서 Danbooru 태그 추출 (그룹별 점수 + 최종 프롬프트 한 줄, 엔진 불필요) | `vn.py tag 그림.png --threshold 0.35` |
 | `pose detect` | 그림에서 자세를 감지해 `input/poses/`에 저장하고 이름 출력 (엔진 불필요) | `vn.py pose detect 그림.png --size 832x1216` |
 | `pose list` | 저장된 포즈 목록 | `vn.py pose list` |
-| `pose row` | 게임 스프라이트용 포즈 한 줄 저장: 동작 프레임을 가로로(`--base`면 맨 앞에 기준 프레임), 또는 `turnaround`(정면·옆·뒤) (엔진 불필요) | `vn.py pose row walk --dir right --base` |
+| `pose row` | 게임 스프라이트용 포즈 한 줄 저장: 동작 프레임을 가로로(`--base`면 맨 앞에 기준 프레임), 또는 `turnaround`(정면·옆·뒤). `--heads 2~4`는 SD 비율 뼈대 (엔진 불필요) | `vn.py pose row walk --dir right --base` |
 | `px sprite` | 도트 후처리: 한 줄 그림(투명 PNG) → 팔레트 고정·1비트 알파·발 기준 정렬 → 스프라이트 시트 PNG + JSON (엔진 불필요) | `vn.py px sprite 줄.png --cells 7 --height 40 --palette 팔레트.hex --cell 48x56 --out 시트.png` |
 | `px preview` | 확인용 대조 시트 (최근접 확대, 회색·밝은·어두운 배경) | `vn.py px preview a.png b.png --out 대조.png` |
 
