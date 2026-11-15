@@ -12,19 +12,6 @@ from vnlib import pixelpost as pp  # noqa: E402
 
 PAL = np.array([[0, 0, 0], [255, 255, 255], [200, 30, 30]], np.uint8)
 
-# snap: 8배 도트 그림 → 블록마다 한 색 (가장자리 번짐 1픽셀은 중앙값이 무시)
-big = np.zeros((16, 16, 3), np.uint8)
-big[:8, 8:] = (250, 250, 250)
-big[0, 8:] = (120, 120, 120)
-assert pp.snap(Image.fromarray(big), 8).tolist() == [[[0, 0, 0], [250, 250, 250]], [[0, 0, 0], [0, 0, 0]]]
-
-# key: 테두리와 이어진 배경만 지우고, 테두리로 막힌 안쪽의 다른 색은 남긴다
-rgb = np.full((7, 7, 3), 240, np.uint8)
-rgb[2:5, 2:5] = 0
-rgb[3, 3] = (200, 30, 30)
-alpha = pp.key(rgb)
-assert alpha.sum() == 9 and alpha[3, 3] and not alpha[0, 0]
-
 # to_palette: 가장 가까운 팔레트 색
 assert pp.to_palette(np.array([[[10, 5, 5], [180, 40, 50], [230, 240, 235]]], np.uint8), PAL).tolist() == [PAL[[0, 2, 1]].tolist()]
 

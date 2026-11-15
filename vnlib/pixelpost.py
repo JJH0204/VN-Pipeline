@@ -2,8 +2,7 @@
 
   reduce   그림을 게임 속 픽셀 크기로 줄이기 — PixelOE(윤곽선을 살리는 축소). 실측: 141px 인물을 40px로 줄일 때
            면적 평균은 흐리고 최근접은 지저분했고 PixelOE(contrast)만 윤곽·칼라·십자가가 또렷했다.
-  snap     LoRA가 정확히 N배 도트로 그린 그림을 1/N로 (블록 중앙값). 이 경우는 PixelOE와 결과가 거의 같아 의존성 없이 처리.
-  key      (투명 PNG가 아닐 때) 배경색 제거 → 1비트 알파
+           입력은 배경을 지운 투명 PNG (vn.py prompt --cutout).
   to_palette  고정 팔레트(게임 전체 1개)의 가장 가까운 색으로 — 프레임마다 따로 양자화하면 옷 색이 깜빡인다
   outline  실루엣 바깥에 1픽셀 테두리
   cells / figure_height / anchor / align  한 줄 그림을 프레임으로 자르고, 첫 칸(기준 프레임) 키로 배율을 정하고,
@@ -21,7 +20,6 @@ from PIL import Image
 
 from .config import ROOT
 
-SNAPS = ("median", "area", "center")
 PIXELOE_SRC = ROOT / "envs" / "src" / "PixelOE" / "src"  # git clone https://github.com/KohakuBlueleaf/PixelOE (Apache-2.0)
 
 
@@ -52,39 +50,6 @@ def load_palette(path):
         return np.array([[int(c[i:i + 2], 16) for i in (0, 2, 4)] for c in cols], np.uint8)
     a = np.asarray(Image.open(p).convert("RGB")).reshape(-1, 3)
     return np.unique(a, axis=0)
-
-
-def snap(im, grid, method="median"):
-    """RGB 그림을 1/grid로: 블록의 중앙값(기본 — 블록 가장자리 번짐에 강함) / 면적 평균 / 가운데 점."""
-    a = np.asarray(im.convert("RGB"))
-    h, w = a.shape[0] // grid, a.shape[1] // grid
-    b = a[:h * grid, :w * grid].reshape(h, grid, w, grid, 3).transpose(0, 2, 1, 3, 4).reshape(h, w, grid * grid, 3)
-    if method == "area":
-        return b.mean(2).round().astype(np.uint8)
-    if method == "center":
-        return b[:, :, (grid // 2) * grid + grid // 2].copy()
-    return np.median(b, axis=2).astype(np.uint8)
-
-
-def key(rgb, tol=40, hole_tol=14):
-    """배경 제거 → 알파(bool, True = 그림). 배경색 = 테두리 픽셀의 중앙값.
-    테두리에서 시작해 배경색과 tol 안쪽인 픽셀을 따라 채우고, 갇힌 곳(팔과 몸 사이)은 hole_tol 안쪽만 지운다."""
-    h, w, _ = rgb.shape
-    a = rgb.astype(int)
-    border = np.concatenate([a[0], a[-1], a[:, 0], a[:, -1]])
-    dist = np.abs(a - np.median(border, axis=0)).max(2)
-    cand = dist <= tol
-    bg = np.zeros((h, w), bool)
-    q = deque((y, x) for y in range(h) for x in range(w) if (y in (0, h - 1) or x in (0, w - 1)) and cand[y, x])
-    for y, x in q:
-        bg[y, x] = True
-    while q:
-        y, x = q.popleft()
-        for ny, nx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
-            if 0 <= ny < h and 0 <= nx < w and cand[ny, nx] and not bg[ny, nx]:
-                bg[ny, nx] = True
-                q.append((ny, nx))
-    return ~(bg | (dist <= hole_tol))
 
 
 def _oklab(rgb):
