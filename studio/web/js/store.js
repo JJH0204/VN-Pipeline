@@ -27,6 +27,7 @@ export const store = {
   poses: null, // /api/poses의 poses (최신순) — 처음 필요할 때 loadPoses()
   posesInfo: null, // {dir, detect_available, detect_error?, loaded}
   posesError: '',
+  motion: null, // 마지막 모션 작업 (SSE 'motion' = studio/motion.py public())
   sse: 'connecting', // connecting | open | reconnecting | offline
 };
 

@@ -14,6 +14,7 @@
   chars_api.py   캐릭터 CRUD
   tagging.py     프롬프트 추출 (이미지·3D 캡처 → Danbooru 태그)
   poses.py       포즈 따라 그리기 (포즈 라이브러리·감지, ControlNet OpenPose)
+  motion.py      모션 (영상 → 3D 동작 FBX, scripts/motion.sh 하위 프로세스)
   secret.py      시크릿 모드 (끄거나 종료하면 그동안의 작업 기록·그림 삭제)
   remote.py      원격 접속 (Tailscale Serve 경유 요청 판별, tailscale 상태, 원격 설정)
   events.py      SSE 허브
@@ -26,6 +27,7 @@ import signal
 import sys
 import time
 from pathlib import Path
+from urllib.parse import quote
 
 # 스크립트로 실행될 때도 패키지(studio.*)로 import 되도록 경로 정리
 _HERE = Path(__file__).resolve().parent
@@ -42,12 +44,13 @@ from studio.secret import Secret  # noqa: E402
 from studio.comfy_link import ComfyLink  # noqa: E402
 from studio.common import (  # noqa: E402
     COMFY_LOG, DATA_DIR, OUTPUT_DIR, ROOT, THUMB_DIR, VERSION, WEB_DIR, ApiError, config, json_error,
-    dumps, json_response, log, read_json, safe_path)
+    dumps, json_response, log, read_json, safe_path, to_number)
 from studio.downloads import DownloadManager  # noqa: E402
 from studio.events import EventHub, encode_event  # noqa: E402
 from studio.gallery import Gallery, file_path_for  # noqa: E402
 from studio.jobs import JobManager  # noqa: E402
 from studio.library import Library  # noqa: E402
+from studio.motion import Motion  # noqa: E402
 from studio.poses import Poses  # noqa: E402
 from studio.tagging import Tagging  # noqa: E402
 from vnlib import pose as poselib  # noqa: E402
@@ -105,6 +108,7 @@ class Studio:
         self.library = Library(self.comfy)
         self.tagging = Tagging()
         self.poses = Poses()
+        self.motion = Motion(self.hub, self.comfy, self.jobs)
         self.remote = remote.Remote(port, app_session)
         self.secret = Secret(self.jobs, self.gallery, self.comfy, on_change=self.poke)
         self.comfy.on_change = self.poke
@@ -196,6 +200,7 @@ class Studio:
         await self.downloads.close()
         await self.tagging.close()
         await self.poses.close()
+        await self.motion.close()  # 진행 중인 추정 프로세스 그룹을 끝낸다
         await self.remote.session_end()  # 앱 세션이면 Serve 떼기 (테일넷 443 닫기)
         await self.remote.close()
         await self.jobs.close()
@@ -648,6 +653,51 @@ def setup_routes(app, s: Studio):
     r.add_get("/poses/{name}", pose_file)
     r.add_get("/poses/{name}/src", pose_src)
 
+    # ---------------------------------------------------------------- 모션 (§11)
+    # 원본 영상·오버레이·FBX 미리보기는 /files/motion/... (output/ 아래, 경로 탈출 차단·Range 지원)
+    async def motion_get(request):
+        return json_response(await s.motion.overview())
+
+    async def motion_upload(request):
+        # multipart video(최대 16GB)는 핸들러가 디스크로 흘려 쓰므로 앱 전체 client_max_size(8MB)와 무관
+        return json_response(await s.motion.upload(request))
+
+    async def motion_upload_info(request):
+        return json_response(s.motion.upload_info(request.match_info["id"]))
+
+    async def motion_frame(request):
+        t = to_number(request.query.get("t", 0), "t", 0, 1e6)
+        data = await s.motion.frame(request.match_info["id"], t)
+        return web.Response(body=data, content_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+    async def motion_start(request):
+        return json_response({"run": await s.motion.start(await read_json(request))})
+
+    async def motion_cancel(request):
+        return json_response({"run": await s.motion.cancel()})
+
+    async def motion_export(request):
+        body = await read_json(request, optional=True)
+        return json_response(await s.motion.export(request.match_info["name"], body))
+
+    async def motion_bundle(request):
+        data, fname = await s.motion.bundle(request.match_info["name"], request.query.get("smooth", "light"))
+        return web.Response(body=data, content_type="application/zip",
+                            headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(fname)}"})
+
+    async def motion_delete(request):
+        return json_response(await s.motion.delete(request.match_info["name"]))
+
+    r.add_get("/api/motion", motion_get)
+    r.add_post("/api/motion/uploads", motion_upload)
+    r.add_get("/api/motion/uploads/{id}", motion_upload_info)
+    r.add_get("/api/motion/uploads/{id}/frame", motion_frame)
+    r.add_post("/api/motion/runs", motion_start)
+    r.add_post("/api/motion/runs/cancel", motion_cancel)
+    r.add_post("/api/motion/clips/{name}/export", motion_export)
+    r.add_get("/api/motion/clips/{name}/bundle", motion_bundle)
+    r.add_delete("/api/motion/clips/{name}", motion_delete)
+
     # ---------------------------------------------------------------- SSE
     async def events(request):
         # 방송되는 status 이벤트에는 요청별 client 가 없으므로 이 연결의 client 를 끼워 넣는다 (/api/status 와 같은 모양)
@@ -672,6 +722,8 @@ def setup_routes(app, s: Studio):
             for d in s.downloads.list():
                 if d["status"] == "running":
                     await resp.write(encode_event("download", d))
+            if s.motion.state:
+                await resp.write(encode_event("motion", s.motion.public()))
             loop = asyncio.get_running_loop()
             next_ping = loop.time() + 15
             while True:

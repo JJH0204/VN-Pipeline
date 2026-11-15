@@ -363,7 +363,7 @@ class Gallery:
                 continue
             with it:
                 for e in it:
-                    if e.name.startswith("."):
+                    if e.name.startswith(".") or (d is root and e.name == "motion"):  # 모션 탭 클립(프레임 오버레이 수백 장)
                         continue
                     try:
                         if e.is_symlink():

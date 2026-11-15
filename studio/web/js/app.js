@@ -21,6 +21,7 @@ import { createPixelView } from './views/pixel.js';
 import { createIconsView } from './views/icons.js';
 import { createSheetView } from './views/sheet.js';
 import { createExtractView } from './views/extract.js';
+import { createMotionView } from './views/motion.js';
 import { createGalleryView } from './views/gallery.js';
 import { createJobsView } from './views/jobs.js';
 import { createModelsView } from './views/models.js';
@@ -72,6 +73,7 @@ const FACTORIES = {
   pixel: createPixelView,
   icons: createIconsView,
   extract: createExtractView,
+  motion: createMotionView,
   gallery: createGalleryView,
   jobs: createJobsView,
   models: createModelsView,
@@ -663,6 +665,19 @@ function connectSse() {
     emit('preview', d);
   });
   handle('download', upsertDownload);
+  handle('motion', (d) => {
+    const prev = store.motion;
+    store.motion = d;
+    emit('motion', d, prev);
+    if (!d || !prev || prev.id !== d.id || prev.status === d.status) return;
+    if (d.status === 'done') {
+      toast(`모션 클립을 만들었습니다: ${d.name}`, 'success');
+      notify('모션 클립 완료', d.name, null, `motion-${d.id}`);
+    } else if (d.status === 'error') {
+      toast(`모션 만들기 실패: ${d.name} — ${d.error || ''}`, 'error');
+      notify('모션 만들기 실패', d.name, null, `motion-${d.id}`);
+    }
+  });
   handle('log', (d) => emit('log', d));
   src.onerror = () => {
     if (es !== src || stopped) return;

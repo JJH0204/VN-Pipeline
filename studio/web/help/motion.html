@@ -1,0 +1,94 @@
+<section id="motion">
+<h2>모션 (영상 → 3D 애니메이션)</h2>
+<p>영상 속 <strong>한 사람</strong>의 동작을 읽어 <strong>Unity Humanoid 애니메이션(FBX)</strong>으로 만듭니다. 결과는 어떤 Humanoid 캐릭터에도 Unity가 재타겟하므로 게임 애니메이션과 Unity로 만드는 숏폼 영상에 같이 씁니다. 추정 모델은 SAM 3D Body(맥에서 실행)이고, 도구·모델은 모두 외장 SSD(<code>envs/</code>, <code>models/motion/</code>)에 있습니다. 엔진(ComfyUI) 없이 동작합니다.</p>
+
+<h3 id="motion-steps">만드는 순서</h3>
+<ol>
+  <li><strong>영상 올리기</strong>: 영상을 끌어다 놓거나 눌러서 고릅니다. 큰 원본도 됩니다(최대 16GB). 올린 영상은 <code>user/studio/motion_uploads/</code>에 최근 5개만 남습니다.</li>
+  <li><strong>구간 정하기</strong>: 영상을 원하는 곳으로 옮기고 <strong>[지금 위치]</strong>(시작), 끝낼 곳으로 옮기고 <strong>[지금 위치까지]</strong>(길이)를 누릅니다. 숫자로 적어도 됩니다. 길이 0은 끝까지입니다.</li>
+  <li><strong>따라갈 사람 고르기</strong>(여러 명일 때): 아래 시작 프레임에서 그 사람을 누릅니다. 고르지 않으면 맨 왼쪽 사람을 따라갑니다. 시작을 바꾸면 프레임을 다시 불러오고 고른 점은 지워집니다.</li>
+  <li><strong>떨림 보정</strong>과 <strong>제자리</strong>를 고릅니다(아래 표). 나중에 몇 초 만에 다시 내보낼 수 있으니 기본값으로 시작해도 됩니다.</li>
+  <li><strong>출처</strong>(필수): 원본 영상과 안무의 출처, 설명·링크를 적습니다. 등급 배지의 근거가 됩니다.</li>
+  <li><strong>클립 이름</strong>을 정하고 <strong>[만들기]</strong>. 버튼 옆에 예상 시간이 나옵니다.</li>
+</ol>
+
+<h3 id="motion-time">걸리는 시간과 동시 실행</h3>
+<ul>
+  <li>이 맥에서 모델 불러오기 약 15초, 그다음 <strong>프레임당 약 2.3초</strong>(사람을 다시 찾는 8프레임마다 약 9초)입니다. 24fps 영상 <strong>3초 ≈ 4분, 30초 ≈ 35~40분</strong>.</li>
+  <li>오른쪽 진행 카드에 단계(대기 → 자르기 → 모델 불러오기 → 추정 n/N → FBX 변환), 남은 시간, 방금 추정한 프레임이 보입니다. <strong>브라우저 탭을 닫아도 계속</strong>되고, 다시 열면 진행 카드가 돌아옵니다. VN Studio를 종료하면 작업도 멈춥니다.</li>
+  <li><strong>한 번에 하나</strong>만 만듭니다. 이미지 생성 작업(작업 탭·ComfyUI 대기열)이 있으면 그것이 끝날 때까지 <strong>기다렸다가</strong> 시작하고, 시작 전에 ComfyUI의 모델을 메모리에서 내립니다(통합 메모리 24GB를 같이 씀). 모션을 만드는 동안에는 이미지 생성을 미루세요 — 생성 쪽은 모션을 기다리지 않아 둘 다 느려지거나 메모리가 모자랄 수 있습니다.</li>
+  <li>[취소]하면 프로세스를 바로 끝냅니다. 그때까지의 프레임은 남지만 FBX는 없어 클립이 <strong>미완성</strong>으로 보입니다. 같은 이름으로 다시 만들려면 먼저 지우세요.</li>
+</ul>
+
+<h3 id="motion-shoot">촬영 규칙 (좋은 결과를 위한 원본)</h3>
+<ul>
+  <li><strong>사람 키가 화면에서 700px 이상</strong>: 예를 들어 1080p 세로 전신 촬영, 단체 영상이면 4K 원본. 손 상자가 64px 이하이면 모델이 손가락 정밀 추정을 버립니다.</li>
+  <li><strong>30fps 이상</strong>(직접 찍으면 60fps), 빠른 손동작이 번지지 않게 <strong>셔터 1/250초 이상</strong>으로 밝게 찍습니다.</li>
+  <li><strong>고정 카메라</strong>, <strong>발까지 나오는 전신</strong>, 구간 동안 <strong>다른 사람에게 가려지지 않을 것</strong>. 컷이 바뀌는 편집본은 한 사람을 끝까지 따라갈 수 없습니다.</li>
+  <li>외부 다운로드 사이트처럼 <strong>다시 압축한 파일은 쓰지 않습니다</strong>(720p로 낮춘 영상에서 손가락이 뭉개졌습니다).</li>
+  <li>여러 명이 나오면 따라갈 사람을 고르고, 미리보기의 <strong>추적 오버레이</strong>로 사람이 바뀌지 않았는지 확인합니다.</li>
+</ul>
+
+<h3 id="motion-options">옵션</h3>
+<table>
+  <thead><tr><th>옵션</th><th>뜻</th></tr></thead>
+  <tbody>
+    <tr><td>떨림 보정: 약하게 (기본)</td><td>짧은 튐을 지우고 가볍게 평활합니다. 빠른 손동작을 덜 지워 춤·손동작에 알맞습니다.</td></tr>
+    <tr><td>떨림 보정: 강하게</td><td>떨림을 가장 많이 지웁니다. 빠른 손 흔들기는 작아질 수 있습니다(3.3Hz 손 흔들기가 40%로).</td></tr>
+    <tr><td>떨림 보정: 끄기</td><td>추정값 그대로입니다(떨림 포함). 비교용.</td></tr>
+    <tr><td>제자리</td><td>수평 이동을 없앱니다. 카메라가 움직인 영상, 게임용 제자리 클립에 켭니다. Unity의 Bake Into Pose로는 수평 이동이 없어지지 않습니다.</td></tr>
+    <tr><td>사람 다시 찾기 간격 (고급)</td><td>N프레임마다 사람을 다시 찾아 이어 붙입니다(기본 8). 혼자 나오는 영상은 0(첫 프레임만)이 조금 빠릅니다.</td></tr>
+  </tbody>
+</table>
+
+<h3 id="motion-badges">배지의 뜻</h3>
+<p><strong>출처 등급</strong> — 도구·원본·안무 세 축 중 <strong>가장 나쁜 쪽</strong>입니다. 표시만 하고 막지 않습니다. 쓸지는 영상을 만들 때 판단합니다. 배지에 마우스를 올리거나 [출처·손 등급 보기]를 열면 사유가 나옵니다.</p>
+<table>
+  <thead><tr><th>배지</th><th>뜻</th><th>예</th></tr></thead>
+  <tbody>
+    <tr><td>🟢 문제 없음</td><td>상업·광고 사용을 막는 문구가 없음</td><td>직접 촬영(출연자 동의)·직접 만든 AI 영상 + 자체 안무·안무 아님</td></tr>
+    <tr><td>🟡 확인 필요</td><td>문구가 결론을 내지 않는 회색지대</td><td>남의 영상, 출처 모름, 남의 안무(챌린지·K-pop)</td></tr>
+    <tr><td>🔴 제한</td><td>상업 금지나 한국 제외가 명시됨</td><td>이용 금지가 명시된 영상·안무</td></tr>
+  </tbody>
+</table>
+<p><strong>손 등급</strong> — 두 손 중 낮은 쪽의 "손 상자가 64px을 넘는 프레임 비율"로 자동으로 매깁니다. Unity 카메라 거리를 정하는 기준입니다.</p>
+<table>
+  <thead><tr><th>등급</th><th>기준</th><th>Unity 카메라 워크</th></tr></thead>
+  <tbody>
+    <tr><td>A</td><td>90% 이상</td><td>손 클로즈업까지 씁니다.</td></tr>
+    <tr><td>B</td><td>50~90%</td><td>전신·허리 위 샷까지. 손 클로즈업은 피합니다.</td></tr>
+    <tr><td>C</td><td>50% 미만</td><td>전신 원거리 샷, 뒷줄 댄서, 1차 시안에만 씁니다.</td></tr>
+  </tbody>
+</table>
+<p>손을 꼭 보여야 하는 장면은 Unity Timeline에서 손가락만 덮어쓰는 트랙(손 Avatar Mask)으로 하트·V 같은 손 모양을 직접 넣습니다.</p>
+
+<h3 id="motion-clips">클립 카드</h3>
+<ul>
+  <li><strong>[미리보기]</strong>: 왼쪽 원본 영상과 오른쪽 3D 뼈대가 <strong>같은 시간</strong>으로 움직입니다(재생·멈춤·이동). 3D는 끌어서 돌려 볼 수 있습니다. <strong>추적 오버레이</strong>를 켜면 추정한 몸을 원본에 겹친 그림이 보입니다.</li>
+  <li><strong>[Unity용 묶음]</strong>: <code>이름_보정.fbx</code>, 같은 이름의 <code>.motion.json</code>(출처·등급), <code>guide_audio.wav</code>(원본 소리, 있을 때), <code>reference_tpose.fbx</code>, 가져오기 설정을 적은 <code>README.txt</code>를 zip 하나로 받습니다.</li>
+  <li><strong>다른 보정으로 다시 내보내기</strong>: 추정은 다시 하지 않고 몇 초 만에 다른 보정·제자리로 FBX를 다시 만듭니다. 같은 보정은 덮어씁니다.</li>
+  <li><strong>[삭제]</strong>: 클립 폴더째 <code>output/.trash/motion/</code>으로 옮깁니다(Finder에서 되살릴 수 있음). <strong>미완성</strong> 클립(취소·실패)은 [로그]로 원인을 보고 지우면 됩니다.</li>
+</ul>
+
+<h3 id="motion-unity">Unity 가져오기 설정</h3>
+<ol>
+  <li><code>reference_tpose.fbx</code> → Rig: Animation Type <strong>Humanoid</strong>, Avatar Definition <strong>Create From This Model</strong>. Configure…에서 <strong>Spine2를 UpperChest</strong>에 지정하고 Apply. (프로젝트에 한 번만)</li>
+  <li>클립 FBX → Rig: Humanoid, Avatar Definition <strong>Copy From Other Avatar</strong>, Source = 위 아바타. 메시 없는 FBX는 Unity가 첫 애니메이션 프레임을 기본 자세로 읽어서, 클립 자체 아바타를 쓰면 동작이 틀어집니다.</li>
+  <li>클립 FBX → Animation: Root Transform Rotation, Position (Y), Position (XZ)의 <strong>Based Upon을 모두 Original</strong>로. 기본값(Body Orientation)은 첫 프레임 몸 방향을 정면으로 삼아, 옆을 보며 시작하는 춤이 통째로 돌아갑니다. 반복 동작이면 Loop Time을 켭니다.</li>
+  <li>Timeline: 영상 카메라 기준 방향을 살리려면 Animation 클립의 <strong>Remove Start Offset을 끕니다</strong>.</li>
+  <li><code>.motion.json</code>은 FBX 옆에 그대로 둡니다. 영상을 만들 때 등급과 손 등급을 여기서 봅니다.</li>
+</ol>
+
+<h3 id="motion-trouble">문제 해결</h3>
+<ul>
+  <li><strong>중간에 다른 사람으로 바뀌어요</strong>: 따라갈 사람을 직접 누르고, 사람 다시 찾기 간격을 8로 둡니다. 서로 가리는 구간은 빼고 자릅니다.</li>
+  <li><strong>손가락이 뭉개져요 (손 C)</strong>: 원본 해상도·프레임 수·셔터 속도 문제입니다. 위 촬영 규칙대로 다시 찍거나 더 큰 원본을 씁니다.</li>
+  <li><strong>Unity에서 춤이 통째로 돌아가요</strong>: Root Transform의 Based Upon을 Original로 바꿉니다.</li>
+  <li><strong>Unity에서 자세가 이상해요</strong>: 클립 Rig이 Copy From Other Avatar(reference_tpose)인지 확인합니다.</li>
+  <li><strong>"같은 이름의 클립이 이미 있습니다"</strong>: 다른 이름을 쓰거나 그 클립을 먼저 지웁니다.</li>
+  <li><strong>실패했어요</strong>: 진행 카드의 로그 끝부분, 또는 클립 폴더의 <code>run.log</code>를 봅니다.</li>
+</ul>
+
+<h3 id="motion-cli">파일과 명령</h3>
+<p>결과: <code>output/motion/이름/</code>(<code>src.mp4</code> 자른 원본, <code>guide_audio.wav</code>, <code>frames/</code> 프레임별 추정값·오버레이, <code>source.json</code>, <code>이름_보정.bvh·.fbx·.motion.json</code>, <code>run.log</code>)와 <code>output/motion/reference_tpose.fbx</code>. 터미널에서는 같은 일을 <code>scripts/motion.sh run 영상 이름 --source … --choreo …</code>, 보정만 바꿀 때 <code>scripts/motion.sh export 이름 --smooth strong</code>으로 합니다(<code>scripts/motion.sh -h</code>).</p>
+</section>

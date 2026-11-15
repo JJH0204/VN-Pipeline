@@ -1,0 +1,116 @@
+diff --git a/sam_3d_body/models/backbones/dinov3.py b/sam_3d_body/models/backbones/dinov3.py
+index bd0103a..88fe40c 100644
+--- a/sam_3d_body/models/backbones/dinov3.py
++++ b/sam_3d_body/models/backbones/dinov3.py
+@@ -1,5 +1,7 @@
+ # Copyright (c) Meta Platforms, Inc. and affiliates.
+ 
++import os
++
+ import torch
+ from torch import nn
+ 
+@@ -13,9 +15,9 @@ class Dinov3Backbone(nn.Module):
+         self.cfg = cfg
+ 
+         self.encoder = torch.hub.load(
+-            "facebookresearch/dinov3",
++            os.environ.get("SAM3D_DINOV3_DIR", "facebookresearch/dinov3"),
+             self.name,
+-            source="github",
++            source="local" if os.environ.get("SAM3D_DINOV3_DIR") else "github",
+             pretrained=False,
+             drop_path=self.cfg.MODEL.BACKBONE.DROP_PATH_RATE,
+         )
+diff --git a/sam_3d_body/models/meta_arch/sam3d_body.py b/sam_3d_body/models/meta_arch/sam3d_body.py
+index 165106f..fba9102 100644
+--- a/sam_3d_body/models/meta_arch/sam3d_body.py
++++ b/sam_3d_body/models/meta_arch/sam3d_body.py
+@@ -1031,7 +1031,7 @@ class SAM3DBody(BaseModel):
+                 torch.meshgrid(torch.arange(H), torch.arange(W), indexing="xy"), dim=2
+             )[None, None, :, :, :]
+             .repeat(B, N, 1, 1, 1)
+-            .cuda()
++            .to(batch["img"].device)
+         )  # B x N x H x W x 2
+         meshgrid_xy = (
+             meshgrid_xy / batch["affine_trans"][:, :, None, None, [0, 1], [0, 1]]
+@@ -1243,7 +1243,7 @@ class SAM3DBody(BaseModel):
+         batch_lhand = prepare_batch(
+             flipped_img, transform_hand, left_xyxy, cam_int=cam_int.clone()
+         )
+-        batch_lhand = recursive_to(batch_lhand, "cuda")
++        batch_lhand = recursive_to(batch_lhand, self.device)
+         lhand_output = self.forward_step(batch_lhand, decoder_type="hand")
+ 
+         # Unflip output
+@@ -1279,17 +1279,17 @@ class SAM3DBody(BaseModel):
+         batch_rhand = prepare_batch(
+             img, transform_hand, right_xyxy, cam_int=cam_int.clone()
+         )
+-        batch_rhand = recursive_to(batch_rhand, "cuda")
++        batch_rhand = recursive_to(batch_rhand, self.device)
+         rhand_output = self.forward_step(batch_rhand, decoder_type="hand")
+ 
+         # Step 3. replace hand pose estimation from the body decoder.
+         ## CRITERIA 1: LOCAL WRIST POSE DIFFERENCE
+         joint_rotations = pose_output["mhr"]["joint_global_rots"]
+         ### Get lowarm
+-        lowarm_joint_idxs = torch.LongTensor([76, 40]).cuda()  # left, right
++        lowarm_joint_idxs = torch.LongTensor([76, 40]).to(joint_rotations.device)  # left, right
+         lowarm_joint_rotations = joint_rotations[:, lowarm_joint_idxs]  # B x 2 x 3 x 3
+         ### Get zero-wrist pose
+-        wrist_twist_joint_idxs = torch.LongTensor([77, 41]).cuda()  # left, right
++        wrist_twist_joint_idxs = torch.LongTensor([77, 41]).to(joint_rotations.device)  # left, right
+         wrist_zero_rot_pose = (
+             lowarm_joint_rotations
+             @ self.head_pose.joint_rotation[wrist_twist_joint_idxs]
+@@ -1505,11 +1505,11 @@ class SAM3DBody(BaseModel):
+         )[1]
+ 
+         # Get lowarm
+-        lowarm_joint_idxs = torch.LongTensor([76, 40]).cuda()  # left, right
++        lowarm_joint_idxs = torch.LongTensor([76, 40]).to(joint_rotations.device)  # left, right
+         lowarm_joint_rotations = joint_rotations[:, lowarm_joint_idxs]  # B x 2 x 3 x 3
+ 
+         # Get zero-wrist pose
+-        wrist_twist_joint_idxs = torch.LongTensor([77, 41]).cuda()  # left, right
++        wrist_twist_joint_idxs = torch.LongTensor([77, 41]).to(joint_rotations.device)  # left, right
+         wrist_zero_rot_pose = (
+             lowarm_joint_rotations
+             @ self.head_pose.joint_rotation[wrist_twist_joint_idxs]
+diff --git a/sam_3d_body/sam_3d_body_estimator.py b/sam_3d_body/sam_3d_body_estimator.py
+index e22652e..16d6239 100644
+--- a/sam_3d_body/sam_3d_body_estimator.py
++++ b/sam_3d_body/sam_3d_body_estimator.py
+@@ -94,7 +94,7 @@ class SAM3DBodyEstimator:
+         self.image_embeddings = None
+         self.output = None
+         self.prev_prompt = []
+-        torch.cuda.empty_cache()
++        torch.cuda.is_available() and torch.cuda.empty_cache()
+ 
+         if type(img) == str:
+             img = load_image(img, backend="cv2", image_format="bgr")
+@@ -157,7 +157,7 @@ class SAM3DBodyEstimator:
+         batch = prepare_batch(img, self.transform, boxes, masks, masks_score)
+ 
+         #################### Run model inference on an image ####################
+-        batch = recursive_to(batch, "cuda")
++        batch = recursive_to(batch, self.device)
+         self.model._initialize_batch(batch)
+ 
+         # Handle camera intrinsics
+diff --git a/tools/build_fov_estimator.py b/tools/build_fov_estimator.py
+index c4cfabe..a49c431 100644
+--- a/tools/build_fov_estimator.py
++++ b/tools/build_fov_estimator.py
+@@ -37,7 +37,7 @@ def run_moge(model, input_image, device):
+     ).permute(2, 0, 1)
+ 
+     # Infer w/ MoGe2
+-    moge_data = model.infer(input_image)
++    moge_data = model.infer(input_image, use_fp16=str(device) == "cuda")
+ 
+     # get intrinsics
+     intrinsics = denormalize_f(moge_data["intrinsics"].cpu().numpy(), H, W)

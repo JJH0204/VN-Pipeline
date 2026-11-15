@@ -2797,3 +2797,87 @@ export async function createViewer(container, { onStatus } = {}) {
     get canvas() { return canvas; },
   };
 }
+
+// ---------------------------------------------------------------- 모션 탭(§11): 뼈대만 있는 FBX 재생
+// createViewer는 메시가 없으면 거부하므로 scripts/motion.sh 결과(뼈대 + 애니메이션)는 여기서 뼈대 선으로 그린다.
+// 시간은 바깥(원본 영상)이 정한다:
+//   const p = await createMotionPlayer(container); const { duration } = await p.load(url); p.setTime(초); p.dispose()
+export async function createMotionPlayer(container) {
+  const { FBXLoader } = await import('three/addons/loaders/FBXLoader.js');
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  const canvas = renderer.domElement;
+  canvas.style.cssText = 'display:block;width:100%;height:100%;outline:none;touch-action:none';
+  container.append(canvas);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(FOV, 1, 0.01, 10000);
+  const controls = new OrbitControls(camera, canvas);
+  const render = () => renderer.render(scene, camera);
+  controls.addEventListener('change', render);
+  const ro = new ResizeObserver(() => {
+    const w = container.clientWidth;
+    const hh = container.clientHeight;
+    if (!w || !hh) return;
+    renderer.setSize(w, hh, false);
+    camera.aspect = w / hh;
+    camera.updateProjectionMatrix();
+    render();
+  });
+  ro.observe(container);
+  let mixer = null;
+  let t0 = 0;
+
+  async function load(url) {
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`FBX를 불러오지 못했습니다 (HTTP ${res.status})`);
+    const obj = new FBXLoader().parse(await res.arrayBuffer(), '');
+    const clip = obj.animations[0];
+    if (!clip) throw new Error('FBX에 애니메이션이 없습니다');
+    // Blender는 굽는 범위 앞에 T자세 키를 두지 않지만 첫 키 시각이 0이 아닐 수 있다 → 영상 0초 = 첫 키
+    t0 = Math.min(...clip.tracks.map((tr) => tr.times[0]));
+    mixer = new THREE.AnimationMixer(obj);
+    mixer.clipAction(clip).play();
+    const helper = new THREE.SkeletonHelper(obj);
+    scene.add(obj, helper);
+    // 동작 전체가 들어오게: 21개 시점의 뼈 위치로 경계 상자 → 정면(+Z) 카메라
+    const box = new THREE.Box3();
+    const v = new THREE.Vector3();
+    for (let i = 0; i <= 20; i++) {
+      mixer.setTime(t0 + ((clip.duration - t0) * i) / 20);
+      obj.updateMatrixWorld(true);
+      for (const b of helper.bones) box.expandByPoint(b.getWorldPosition(v));
+    }
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    const span = Math.max(size.x, size.y, 1e-6);
+    const grid = new THREE.GridHelper(Math.max(size.x, size.z, size.y) * 2, 20, 0x666a78, 0x343844);
+    grid.position.set(center.x, box.min.y, center.z);
+    scene.add(grid);
+    const dist = (span * 0.55) / Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+    camera.near = dist / 100;
+    camera.far = dist * 100;
+    camera.position.set(center.x, center.y, center.z + dist);
+    controls.target.copy(center);
+    controls.update();
+    camera.updateProjectionMatrix();
+    setTime(0);
+    return { duration: clip.duration - t0, bones: helper.bones.length };
+  }
+
+  function setTime(t) {
+    if (!mixer) return;
+    mixer.setTime(t0 + Math.max(0, Number(t) || 0));
+    render();
+  }
+
+  function dispose() {
+    ro.disconnect();
+    controls.dispose();
+    scene.traverse((o) => { o.geometry?.dispose(); o.material?.dispose?.(); });
+    renderer.dispose();
+    try { renderer.forceContextLoss(); } catch { /* 무시 */ } // 미리보기를 여러 번 열어도 WebGL 컨텍스트가 쌓이지 않게
+    canvas.remove();
+  }
+
+  return { load, setTime, dispose };
+}

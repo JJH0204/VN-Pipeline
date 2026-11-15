@@ -624,3 +624,47 @@ WAI v17, 빠른 모드(832×1216, 28스텝), 같은 시드·프롬프트("maid �
 - 새 가이드 `help/remote.html` "원격 접속 (휴대폰·다른 PC)": 필요한 것(두 기기 모두 Tailscale 로그인, Mac 켜짐·잠자기 안 함·T7 연결·Studio 실행 중), 한 번만 하는 설정(관리 화면 HTTPS 켜기 — CT 로그에 기기 이름이 남는다는 점, Studio에서 [원격 접속 켜기]), 접속 방법(주소/QR, 휴대폰 홈 화면에 추가), 원격에서 안 되는 것(종료·Finder 열기)과 이유, 보안(테일넷 전용, Funnel 금지, 허용 로그인), 휴대폰 사용 팁(생성은 Mac이 하므로 휴대폰 배터리·성능 무관, 3D는 무거움), 문제 해결(접속 안 됨/502/403/느림/Mac 잠자기 — 자동 실행·잠자기 방지는 아직 없음, 수동 방법: 시스템 설정 › 배터리 › 전원 어댑터 연결 시 자동 잠자기 방지 / `caffeinate`).
 - tips: `remote_status, remote_toggle, remote_url, remote_qr, remote_logins, remote_https`.
 - start.html/troubleshoot.html/README 갱신.
+
+## 11. 모션 (영상 → 3D 애니메이션) — 2026-11-15 추가
+
+목적: 영상 속 **한 사람의 동작**을 Unity Humanoid FBX로 만든다(게임 애니메이션, Unity에서 만드는 숏폼 영상). 터미널의 `scripts/motion.sh run|export`(docs/MOTION_CAPTURE_PLAN.md 1단계)를 GUI로 쓰는 탭이다. 계획서 2단계 2-2.
+
+### 11.1 구조 (확인한 사실)
+- 추정·변환은 전부 **`scripts/motion.sh` 하위 프로세스**(envs/sam3d: torch·SAM 3D Body·Blender 호출). 엔진 Python은 motion 코드를 import하지 않고 패키지도 설치하지 않는다(§0). `scripts/motion.sh`가 `scripts/env.sh`를 읽어 도구·캐시가 T7 `envs/`에만 남는다.
+- 이 Mac 실측: 모델 불러오기 ≈15초, 프레임당 2.3초, 사람을 다시 찾는 프레임(8번째마다) 9초, 자르기+FBX ≈15초. 3초 구간 72프레임 250초(예상 256초), 1초 구간 24프레임 104초. 30초 24fps ≈ 35~40분 → UI는 긴 대기를 전제로 한다(탭을 닫아도 계속).
+- `motion/cli.py`에 Studio용 하위 명령 추가: `info VIDEO`(JSON 한 줄: `fps, frames, duration, width, height` — 크기는 디코드한 첫 프레임 기준이라 휴대폰 회전이 반영됨, 프레임 수가 없는 컨테이너는 디코드로 셈), `frame VIDEO T OUT.jpg`(T초 프레임, 원본 크기). `run`은 진행 표시용으로 `단계: 자르기` / `단계: 모델 불러오기` / `단계: FBX 변환` 줄을 찍는다(프레임 줄 `fNNNNNN 2.30s`는 원래 있던 것).
+
+### 11.2 백엔드 (`studio/motion.py` 신규 + `server.py`)
+- `GET /api/motion` → `{run: 실행|null, clips: [클립…](최신순), timing: {load, per_frame, per_detect, export}, busy: 한국어|null, dir}`
+- `POST /api/motion/uploads` (multipart `video` 하나, 최대 16GB, 디스크로 흘려 씀 — 앱 `client_max_size` 8MB와 무관) → `{id, filename, size, fps, frames, duration, width, height}`.
+  저장 `user/studio/motion_uploads/<id>`(+ `<id>.json` 정보), id = `uYYYYmmdd_HHMMSS_<6hex>.<확장자>`, 확장자 `.mp4 .mov .m4v .mkv .webm .avi`. 최근 5개만 남긴다(진행 중 작업의 영상은 남김). 못 읽는 영상은 지우고 415.
+- `GET /api/motion/uploads/{id}` → 위 정보. `GET /api/motion/uploads/{id}/frame?t=초` → JPEG(원본 크기). id 형식이 아니면 400(경로 탈출 차단).
+- `POST /api/motion/runs` JSON `{upload, name, source, source_note, choreo, choreo_note, reasons: [str], start, duration(0=끝까지), pick: [x, y]|null(원본 픽셀), det_every(0~120, 기본 8), smooth: light|strong|off, in_place}` → `{run}`.
+  - 검증: 이름 `\w[\w.-]{0,59}`(cli와 같은 폴더 이름 규칙), **같은 이름 폴더가 있으면 409 `exists`**(덮어쓰지 않음), source·choreo는 `motion/provenance.py`의 키, 두 설명은 필수(300자), 추가 사유 10개까지, 시작 < 영상 길이, pick은 영상 크기 안. 인자는 `--옵션=값` 형식으로 넘겨 `-`로 시작하는 설명도 안전.
+  - **한 번에 1개**: 대기·진행 중이면 409 `busy`.
+  - **이미지 작업과 배타**: Studio 작업(`JobManager.active`, 대기·진행)이나 ComfyUI 큐(`queue_running/pending`)가 있으면 상태 `waiting`으로 **기다렸다가**(2초마다 확인, 대기 1칸) 시작한다. 시작 직전 ComfyUI가 켜져 있으면 `POST /free {"unload_models": true, "free_memory": true}`. `jobs.py`는 읽기만 한다. 반대 방향(모션 중 이미지 생성 대기)은 하지 않는다 — 진행 카드·도움말에서 미루라고 안내.
+  - 실행 객체: `{id, name, upload, filename, frames(예상 N), estimate(초), options{start, duration, pick, det_every, smooth, in_place, source, choreo}, status: waiting|running|done|error|cancelled, stage: 대기|자르기|모델 불러오기|추정|FBX 변환|완료|실패|취소됨, frame(n), eta(초, updated 기준), created, started, finished, updated, wait_reason, error, log_tail([줄] — 실패·취소 때), last_line}`.
+  - 진행: stdout+stderr를 64KB까지씩 읽어 `\r`·`\n`으로 나눠 `output/motion/<이름>/run.log`에 쓰고, `단계:` 줄 → stage, 프레임 줄 → frame과 eta(첫 프레임 뒤 실제 경과 ÷ 프레임 × 남은 프레임 + 15초). 바뀔 때마다 SSE `motion` 이벤트(프레임마다 ≈2.3초 간격이라 스로틀 없음). SSE 연결 직후 마지막 실행을 한 번 보낸다.
+  - 프로세스는 새 세션(`start_new_session`)으로 띄워 **취소·Studio 종료 때 프로세스 그룹째** SIGTERM(5초 뒤 SIGKILL) — bash → python → ffmpeg·Blender까지. 실패면 마지막 프레임 줄이 아닌 줄을 `error`로, 끝 40줄을 `log_tail`로.
+- `POST /api/motion/runs/cancel` → `{run}`(진행 중이 없으면 409).
+- `POST /api/motion/clips/{name}/export` `{smooth, in_place}` → `scripts/motion.sh export`(전역 lock, 5분 제한, 실측 3초) → `{ok, message, clip}`. 추정 중인 클립·프레임 없는 클립은 409.
+- `GET /api/motion/clips/{name}/bundle?smooth=` → zip `<이름>_<보정>_unity.zip`: `<이름>_<보정>/{.fbx, .motion.json, guide_audio.wav(있으면), reference_tpose.fbx, README.txt}`. README는 계획서 4단계 Unity 설정 + 이 클립의 출처 등급·사유·손 등급.
+- `DELETE /api/motion/clips/{name}` → 폴더째 `output/.trash/motion/<이름>`(있으면 `.날짜-시각`). 만드는 중이면 409.
+- 클립 항목: `{name, mtime, variants: [{smooth, in_place, frames, fps, mtime, fbx_url, json_url}], incomplete(내보낸 FBX 없음 — 취소·실패), running, src_url, audio_url, log_url, frames_url, fps, license{level, reasons}, hands{grade, over64_left, over64_right, median_box_px, person_height_px}, source, choreography, created}` — 등급·손 등급은 가장 최근 내보내기의 `.motion.json`.
+- 미리보기 파일(원본 구간 `src.mp4`, 오버레이 `frames/fNNNNNN.jpg`, FBX)은 기존 `/files/motion/…`(output/ 아래, 경로 탈출 차단, Range 지원)로 받는다.
+- 갤러리 스캔은 `output/motion/`을 건너뛴다(클립마다 프레임 오버레이 JPEG 수백 장).
+
+### 11.3 3D 뷰어 추가 (`viewer3d.js`)
+- `createMotionPlayer(container)` → `{load(url) → {duration, bones}, setTime(초), dispose()}`. `createViewer`는 메시 없는 FBX를 거부하므로 따로 둔다. FBXLoader → `SkeletonHelper` 선, 정면(+Z) 카메라를 동작 전체(21개 시점의 뼈 위치 경계 상자)에 맞추고 바닥 격자, OrbitControls. 시간은 바깥(원본 영상)이 정한다: 영상 0초 = 클립 첫 키.
+
+### 11.4 프런트엔드 — 탭 **"모션"** (`#/motion`, `views/motion.js`, `css/motion.css`)
+- 새 클립 폼: 영상 끌어다 놓기·고르기 → XHR 업로드(진행률) → 로컬 파일로 `<video>` 재생, [지금 위치](시작)·[지금 위치까지](길이), 구간·프레임 수 표시. 시작 프레임(`frame?t=시작`)을 눌러 **따라갈 사람**(표식, 원본 픽셀로 `pick`; 시작이 바뀌면 다시 불러오고 지움). 떨림 보정(약하게(기본)/강하게/끄기 + 한 줄 설명), 제자리 스위치, 고급: 사람 다시 찾기 간격. 출처(필수): 원본·설명, 안무·설명, 추가 사유(줄마다). 클립 이름(규칙·중복 확인). [만들기] 옆에 예상 시간(`timing`으로 계산). 진행 중이면 버튼 비활성 + 이유. 보정·제자리·간격·출처 종류는 localStorage.
+- 진행 카드: 단계 표시(대기 → 자르기 → 모델 불러오기 → 추정 n/N → FBX 변환), 진행 막대, 경과·남은 시간(1초마다 줄어듦), 대기 이유, 방금 추정한 프레임 오버레이, [취소](확인), 실패면 오류와 로그 끝부분, 완료면 [미리보기]. app.js가 SSE `motion`을 `store.motion`에 넣고 상태가 바뀌면 토스트·알림.
+- 클립 카드: 이름, 🟢/🟡/🔴 배지(툴팁 = 사유), 손 A/B/C 배지(카메라 워크 + 64px 초과 비율·사람 키), 프레임·길이·fps·날짜, [출처·손 등급 보기], 있는 보정 칩, [미리보기], 보정마다 [Unity용 묶음], [삭제](확인 → 휴지통), 접힌 "다른 보정으로 다시 내보내기"(보정 + 제자리 + [내보내기]). 미완성은 [로그]·[삭제]만.
+- 미리보기(모달 xl): 왼쪽 `src.mp4`(기본 컨트롤로 재생·멈춤·이동), 오른쪽 `createMotionPlayer` — `requestAnimationFrame`마다 `video.currentTime`이 바뀌었을 때만 `setTime`. 보정 고르기, 추적 오버레이(현재 프레임 JPEG를 영상 위에). 닫으면 렌더러 정리.
+- 실측(헤드리스 Chrome 157, 2026-11-15): 업로드 → 구간 → 사람 누르기(1920, 1343) → 1초 클립 완료, 진행 카드, 미리보기 0/1.5/2.9초에서 뼈대 자세·이동 방향이 원본과 맞음, 콘솔 오류 없음.
+
+### 11.5 도움말
+- 새 가이드 `help/motion.html` "모션 (영상 → 3D 애니메이션)": 만드는 순서, 시간과 동시 실행, 촬영 규칙(사람 키 700px 이상, 30fps 이상·셔터 1/250초 이상, 고정 카메라·전신·가려지지 않음, 재압축본 금지), 옵션 표, 배지(출처 등급·손 등급과 카메라 워크), 클립 카드, Unity 가져오기 설정, 문제 해결, 파일과 명령.
+- tips 키: `motion_video, motion_segment, motion_pick, motion_smooth, motion_det_every, motion_provenance, motion_name`.
+- start.html(탭 목록), files.html(폴더·휴지통) 갱신. README 모션 절에 탭 안내 한 줄.

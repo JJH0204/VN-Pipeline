@@ -109,6 +109,17 @@ scripts/stop_studio.sh
 
 ## 3D 모션 파이프라인 (통합 예정)
 
+**영상 → 3D 동작 (SAM 3D Body)**: 영상 속 한 사람의 동작을 Unity Humanoid FBX로 만듭니다. 도구·모델은 외장 SSD(`envs/`, `models/motion/`)에 있습니다. 계획·규칙은 `docs/MOTION_CAPTURE_PLAN.md`.
+
+```bash
+scripts/motion.sh run 영상.mp4 이름 --source third_party --choreo third_party --start 90 --duration 30 --pick 1500,1350
+scripts/motion.sh export 이름 --smooth strong   # 보정만 바꿔 다시 내보내기 (light 기본 / strong / off)
+```
+
+결과는 `output/motion/이름/`의 `이름_<보정>.fbx`와 출처·손 등급을 적은 `이름_<보정>.motion.json`입니다. Unity에서는 `output/motion/reference_tpose.fbx`로 아바타를 만들고 클립은 그 아바타를 복사해 씁니다.
+
+터미널 없이 하려면 VN Studio의 **모션** 탭을 씁니다: 영상 올리기 → 구간·따라갈 사람 고르기 → 출처 입력 → [만들기], 원본과 3D 뼈대를 나란히 미리 보고 [Unity용 묶음](zip)으로 받습니다(도움말 › 모션, `docs/STUDIO_SPEC.md` §11).
+
 `ComfyUI/motion-pipeline/`은 글로 동작을 설명하면 3D 캐릭터 모션을 만들어 Unity용 FBX로 내보내는 별도 파이프라인입니다(MoMask, HY-Motion → BVH → Blender로 FBX). 생성 환경은 `ComfyUI/miniconda3/`(conda 환경 `momask`, `motion311`), 모델은 `ComfyUI/Shared/models/`의 `hymotion/`, `text_encoders/`(Qwen3-8B, CLIP)입니다. 나중에 VN Studio의 리소스 제작 파이프라인에 넣을 예정이며, 지금은 그대로는 실행되지 않습니다.
 
 - conda가 다른 컴퓨터 계정 경로에 설치된 것을 복사해 둔 것이라 환경을 다시 만들어야 합니다(`MoMask/environment.yml`).
