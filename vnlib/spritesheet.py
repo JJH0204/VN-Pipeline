@@ -314,3 +314,35 @@ def row_map(motion, direction, frames, style="standard"):
     kp = row_keypoints(motion, direction, frames)
     key = hashlib.sha1(json.dumps([kp, W, H, style], sort_keys=True).encode()).hexdigest()[:12]
     return _write_map(kp, W, H, style, f"{motion}_{direction}_{frames}f_{style}_{key}.png"), (W, H)
+
+
+# ---------------------------------------------------------------------- 포즈 라이브러리용 줄 (vn.py pose row)
+TURNAROUND = [("idle", d, 0.0) for d in ("down", "right", "up")]  # 기준 디자인: 정면·옆·뒤를 한 장에
+
+
+def row_cells(motion, direction, frames, base=False):
+    """한 줄의 칸 목록 [(동작, 방향, t)]. base면 맨 앞에 서 있는 기준 프레임을 붙인다 —
+    모든 줄의 첫 칸이 같은 자세라야 줄끼리 캐릭터 크기를 비교해 맞출 수 있다 (vn.py px sprite)."""
+    if motion not in MOTIONS:
+        raise SheetError(f"알 수 없는 동작입니다: {motion}")
+    if direction not in DIRECTIONS:
+        raise SheetError(f"알 수 없는 방향입니다: {direction}")
+    return [("idle", direction, 0.0)] * bool(base) + [(motion, direction, t) for t in times(motion, frames)]
+
+
+def cells_pose(cells, cell_w=288):
+    """칸 목록 → (키포인트, (W, H)) — poselib.save_pose에 넘길 한 줄 포즈. 배율은 줄 전체가 같다."""
+    scale = FIG_H
+    for m, d, t in cells:  # row_scale과 같은 규칙: 칸보다 넓어지는 프레임(누운 자세)이 있으면 줄 전체를 같이 줄인다
+        pts, a = _screen(m, d, t)
+        mid = _mid(pts, a)
+        scale = min(scale, 0.46 * CELL_ASPECT / (max(abs(q[0] - mid) for q in pts) + 0.04))
+    n, ch = len(cells), int(cell_w / CELL_ASPECT)
+    W, H = cell_w * n, max(ch, poselib.MIN_SIDE)
+    if W > poselib.MAX_SIDE:
+        raise SheetError(f"칸이 너무 많습니다 ({n}칸 × {cell_w}px > {poselib.MAX_SIDE}px)")
+    people = []
+    for i, (m, d, t) in enumerate(cells):
+        people.append({"body": [[(i + p[0]) / n, (p[1] * ch + (H - ch) / 2) / H] if p else None
+                                for p in frame_points(m, d, t, scale)]})
+    return {"people": people}, (W, H)

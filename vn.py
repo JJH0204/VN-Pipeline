@@ -18,8 +18,10 @@ ComfyUI 서버가 켜져 있어야 합니다(./start.sh 또는 VN Studio가 자�
   python3 vn.py pose detect 참고그림.png                           # 이미지 → 포즈(OpenPose 뼈대) 저장 (input/poses/)
   python3 vn.py prompt "1girl, maid, full body" --pose poses/pose_20261109_120000_ab12.png   # 포즈 따라 그리기
   python3 vn.py pose list                                          # 저장된 포즈 목록
+  python3 vn.py pose row walk --dir right --base                   # 게임 스프라이트용 포즈 한 줄 (걷기 6프레임 + 기준 프레임)
+  python3 vn.py px sprite 줄그림.png --cells 7 --height 40 --palette 팔레트.hex --cell 48x56 --out 시트.png   # 도트 후처리
 
-tag·pose detect는 ComfyUI 없이 동작합니다 (태거: models/tagger/, 포즈 감지: DWPose). 옵션: python3 vn.py tag --help
+tag·pose detect·pose row·px는 ComfyUI 없이 동작합니다 (태거: models/tagger/, 포즈 감지: DWPose). 옵션: python3 vn.py tag --help
 포즈(--pose)는 prompt/concept/sprite/cg에서 1차 생성에만 적용됩니다 (ControlNet OpenPose, SDXL 모델 전용).
 캐릭터는 ID(haru) 또는 JSON 경로(characters/sample_heroine.json) 둘 다 가능.
 모델 프리셋/LoRA 메모/전역 설정은 config/*.json (VN Studio의 '모델·LoRA' 탭에서 편집 가능).
@@ -42,7 +44,7 @@ from vnlib import spritesheet as sheetlib
 from vnlib.graphs import DITHERS, ICON_STYLES, ICON_TILES, PIXEL_SUBJECTS, JobError, build
 
 # 트레이스백 없이 "오류: …" 한 줄로 보여 줄 오류 (설정·캐릭터 파일 문제, 작업 설정 오류, ComfyUI 연결 실패, 파일 입출력)
-USER_ERRORS = (JobError, RuntimeError, chars.CharacterError, ConfigError, OSError)
+USER_ERRORS = (JobError, RuntimeError, chars.CharacterError, ConfigError, OSError, ValueError)
 
 
 def lora_arg(s):
@@ -78,7 +80,9 @@ def parse_args(argv=None):
     ap.add_argument("--char", help="prompt 모드에서 캐릭터 외형을 붙일 ID/JSON")
     ap.add_argument("--neg", default="", help="추가 네거티브")
     ap.add_argument("--raw", action="store_true", help="품질 태그/기본 네거티브 자동 추가 안 함")
-    ap.add_argument("--name", default=None, help="bg·pixel 파일 이름 / icon 세트(폴더) 이름")
+    ap.add_argument("--cutout", action="store_true", help="prompt: 배경을 지운 투명 PNG로 저장 (vn.py px sprite 의 입력)")
+    ap.add_argument("--no-face", action="store_true", help="얼굴 보정 생략 (도트 LoRA 그림은 보정하면 픽셀이 뭉개짐)")
+    ap.add_argument("--name", default=None, help="prompt·bg·pixel 파일 이름 / icon 세트(폴더) 이름")
     ap.add_argument("--subject", choices=list(PIXEL_SUBJECTS), help="pixel: 대상 종류 (기본 object)")
     ap.add_argument("--px", type=int, metavar="16~512", help="pixel: 결과 가로 픽셀 수 (기본 128)")
     ap.add_argument("--colors", type=int, metavar="2~256", help="pixel: 팔레트 색 수 (기본 32)")
@@ -113,8 +117,8 @@ def parse_args(argv=None):
 
 def to_job(a):
     job = {"mode": a.mode, "preset": a.model, "loras": a.loras, "count": a.n, "seed": a.seed,
-           "size": a.size, "hires": not a.fast, "hands": not a.no_hands, "upscale": a.upscale,
-           "negative": a.neg, "raw": a.raw, "name": a.name}
+           "size": a.size, "hires": not a.fast, "hands": not a.no_hands, "face": not a.no_face,
+           "upscale": a.upscale, "negative": a.neg, "raw": a.raw, "name": a.name, "cutout": a.cutout}
     if a.mode == "prompt":
         job["prompt"] = a.target
         if a.char:
@@ -330,11 +334,12 @@ def pose_main(argv):
         prog="vn.py pose",
         description="포즈 따라 그리기용 포즈(OpenPose 뼈대 그림)를 만들고 관리합니다. ComfyUI는 필요 없습니다.\n"
                     "  detect  이미지에서 사람 자세를 감지해 input/poses/ 에 저장 (전신 그림이 가장 정확)\n"
+                    "  row     게임 스프라이트용 포즈 한 줄(동작 프레임을 가로로, 또는 정면·옆·뒤 기준 디자인)을 저장\n"
                     "  list    저장된 포즈 목록",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="예: python3 vn.py pose detect output/haru/sprite/haru_base_00001_.png\n"
                "    python3 vn.py prompt \"1girl, maid, full body\" --pose poses/pose_20261109_120000_ab12.png")
-    sub = ap.add_subparsers(dest="cmd", required=True, metavar="detect|list")
+    sub = ap.add_subparsers(dest="cmd", required=True, metavar="detect|row|list")
     d = sub.add_parser("detect", help="이미지 → 포즈 저장")
     d.add_argument("images", nargs="+", metavar="이미지", help="이미지 파일 (여러 개 가능)")
     d.add_argument("--size", type=_size_arg, metavar="832x1216",
@@ -342,7 +347,34 @@ def pose_main(argv):
     d.add_argument("--all", action="store_true", help="여러 명 모두 (기본: 가장 큰 사람 1명)")
     d.add_argument("--no-hands", action="store_true", help="손가락 뼈대 빼기")
     sub.add_parser("list", help="저장된 포즈 목록")
+    r = sub.add_parser("row", help="스프라이트용 포즈 한 줄 저장",
+                       epilog="예: python3 vn.py pose row turnaround / python3 vn.py pose row walk --dir right --base")
+    r.add_argument("motion", choices=["turnaround"] + list(sheetlib.MOTION_ORDER),
+                   help="turnaround: 서 있는 정면·옆·뒤 3칸 (기준 디자인용) / 그 외: 동작 프레임 한 줄")
+    r.add_argument("--dir", default="down", choices=list(sheetlib.DIR_ORDER), help="방향 (기본 down = 정면)")
+    r.add_argument("--frames", type=int, default=6, metavar="2~7", help="프레임 수 (기본 6)")
+    r.add_argument("--base", action="store_true",
+                   help="맨 앞에 서 있는 기준 프레임을 붙임 (줄끼리 캐릭터 크기를 맞추는 기준, px sprite 가 씀)")
+    r.add_argument("--cell", type=int, default=288, metavar="px", help="칸 가로 (기본 288, 세로는 1.5배)")
     a = ap.parse_args(argv)
+
+    if a.cmd == "row":
+        if a.motion == "turnaround":
+            cells, origin = sheetlib.TURNAROUND, "turnaround down·right·up"
+        else:
+            if not 2 <= a.frames <= 7:
+                ap.error("--frames 는 2~7")
+            cells = sheetlib.row_cells(a.motion, a.dir, a.frames, a.base)
+            origin = f"{a.motion} {a.dir} {a.frames}f" + (" +base" if a.base else "")
+        kp, (W, H) = sheetlib.cells_pose(cells, a.cell)
+        meta = poselib.save_pose({"source": "3d", "origin": origin, "width": W, "height": H, "hands": False},
+                                 keypoints=kp)
+        tags = ", ".join(dict.fromkeys(sheetlib.DIRECTIONS[d][1] for _, d, _ in cells)) if a.motion != "turnaround" \
+            else "multiple views, turnaround, front view, side view, back view"
+        print(f"저장: poses/{meta['name']}  ({W}×{H}, {len(cells)}칸: {origin})")
+        print(f"  생성: python3 vn.py prompt \"<캐릭터 태그>, {tags}, full body, simple background, white background\" "
+              f"--pose poses/{meta['name']} --fast --no-hands --no-face --cutout")
+        return
 
     if a.cmd == "list":
         poses = poselib.list_poses()
@@ -403,8 +435,72 @@ def pose_main(argv):
         sys.exit(1)
 
 
+# ---------------------------------------------------------------------- px: 도트 후처리 (생성 그림 → 게임 스프라이트)
+def _wh(s):
+    w, _, h = s.lower().replace(",", "x").partition("x")
+    try:
+        return int(w), int(h)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"가로x세로 형식이어야 합니다 (예: 48x56): {s}") from None
+
+
+def px_main(argv):
+    ap = argparse.ArgumentParser(
+        prog="vn.py px",
+        description="도트 후처리: 도트 LoRA로 그린 투명 PNG(vn.py prompt --cutout)를 게임에 넣을 실제 픽셀 크기 스프라이트로.\n"
+                    "ComfyUI는 필요 없습니다 (PixelOE: envs/src/PixelOE).\n"
+                    "  sprite   한 줄 그림 → 팔레트 고정·1비트 알파·발 기준 정렬 → 스프라이트 시트 PNG + JSON\n"
+                    "  preview  확인용 대조 시트 (최근접 확대, 회색·밝은·어두운 배경)",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="예: python3 vn.py px sprite output/prompt/hero_walk.png --cells 7 --height 40 --palette palette.hex "
+               "--outline 0d0b0a --cell 48x56 --drop-base --out out/hero_walk_down.png")
+    sub = ap.add_subparsers(dest="cmd", required=True, metavar="sprite|preview")
+    sp = sub.add_parser("sprite", help="한 줄 그림 → 스프라이트 시트")
+    sp.add_argument("image", help="투명 PNG 한 줄 (프레임이 가로로 나란히)")
+    sp.add_argument("--cells", type=int, required=True, help="그림 속 칸 수 (pose row 가 알려 준 칸 수)")
+    sp.add_argument("--height", type=int, required=True, metavar="px",
+                    help="첫 칸(기준 프레임) 캐릭터의 키 = 게임 속 픽셀 수 (테두리 포함). 줄 전체가 이 배율로 줄어든다")
+    sp.add_argument("--palette", required=True, help="팔레트: .hex(한 줄에 rrggbb) 또는 색 견본 PNG")
+    sp.add_argument("--outline", metavar="rrggbb", help="실루엣 바깥 1픽셀 테두리 색 (생략하면 없음)")
+    sp.add_argument("--cell", type=_wh, required=True, metavar="가로x세로", help="시트의 칸 크기 (픽셀)")
+    sp.add_argument("--pivot", type=_wh, metavar="x,y", help="칸 안의 발 위치 (기본: 가로 가운데, 아래에서 4픽셀)")
+    sp.add_argument("--ms", type=int, default=100, help="프레임 시간 (기본 100)")
+    sp.add_argument("--drop-base", action="store_true", help="첫 칸(기준 프레임)은 크기만 재고 시트에서 뺌")
+    sp.add_argument("--once", action="store_true", help="반복하지 않는 동작 (JSON의 loop = false)")
+    sp.add_argument("--out", required=True, help="결과 PNG (같은 이름의 .json, .preview.png 도 함께)")
+    pv = sub.add_parser("preview", help="확인용 대조 시트")
+    pv.add_argument("images", nargs="+")
+    pv.add_argument("--out", required=True)
+    pv.add_argument("--scale", type=int, default=4)
+    a = ap.parse_args(argv)
+    try:
+        from PIL import Image
+        from vnlib import pixelpost as pp
+    except ImportError:
+        _reexec_with_engine("도트 후처리")
+        raise
+    if a.cmd == "preview":
+        pp.preview([[Image.open(f).convert("RGBA")] for f in a.images], a.out, scale=a.scale, bgs=pp.PREVIEW_BG)
+        print(a.out)
+        return
+    color = tuple(int(a.outline.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)) if a.outline else None
+    frames, k = pp.sprite_row(Image.open(a.image), a.cells, a.height, pp.load_palette(a.palette), color)
+    heights = [pp.figure_height(f) for f in frames]
+    if a.drop_base:
+        frames = frames[1:]
+    pivot = a.pivot or (a.cell[0] // 2, a.cell[1] - 4)
+    out = Path(a.out)
+    frames = pp.align(frames, a.cell, pivot)
+    pp.pack(frames, out, a.ms, pivot, tags=[(out.stem, 0, len(frames) - 1, not a.once)])
+    pp.preview([frames], out.with_suffix(".preview.png"), bgs=pp.PREVIEW_BG)
+    print(f"{out}  ({len(frames)}프레임, 칸 {a.cell[0]}×{a.cell[1]}, 피벗 {pivot[0]},{pivot[1]})")
+    print(f"  배율 1/{1 / k:.2f} · 칸별 키(px): {heights} — 기준 칸과 많이 다르면 그 프레임을 다시 그리세요")
+
+
 def main():
     try:
+        if len(sys.argv) > 1 and sys.argv[1] == "px":
+            return px_main(sys.argv[2:])
         if len(sys.argv) > 1 and sys.argv[1] == "tag":
             return tag_main(sys.argv[2:])
         if len(sys.argv) > 1 and sys.argv[1] == "pose":

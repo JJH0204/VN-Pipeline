@@ -12,6 +12,19 @@
   <li>도트로 줄이면 세부가 사라지므로 하이레즈·얼굴/손 보정 없이 1차 생성만 합니다(1장 약 2분).</li>
   <li>결과 파일: <code>output/pixel/이름_96px_seed시드_00001_.png</code>(투명) / <code>이름_가로x세로_seed…</code>(배경). 갤러리·라이트박스는 픽셀이 흐려지지 않게 확대해서 보여 줍니다. 게임 엔진에서도 <strong>최근접(Nearest/Point) 필터</strong>로 확대하세요.</li>
   <li>유리·물처럼 투명한 물체는 배경 제거 때 안쪽에 흰 바탕이 남을 수 있습니다.</li>
-  <li>도트 전용 LoRA(Illustrious/SDXL용 pixel art LoRA)를 프리셋이나 생성 탭에서 붙이면 원본 그림이 더 도트답게 나와 결과가 좋아집니다.</li>
+  <li>도트 전용 LoRA(Illustrious/SDXL용 pixel art LoRA)를 프리셋이나 생성 탭에서 붙이면 원본 그림이 더 도트답게 나와 결과가 좋아집니다. <code>SakuLike_ILXL.safetensors</code>(Civitai 1788100)는 8배 크기 도트로 그립니다.</li>
+</ul>
+<h3>풀 도트 게임용 캐릭터 시트 (터미널)</h3>
+<p>탑다운 게임에 넣을 작은 캐릭터(예: 키 40픽셀)의 걷기·공격 시트는 터미널 명령 세 개로 만듭니다. 그림은 도트 LoRA로 <strong>크게</strong> 그리고, 후처리가 게임 속 픽셀 크기로 줄입니다(처음부터 작게 그리면 뭉개집니다).</p>
+<ol>
+  <li><code>python3 vn.py pose row walk --dir right --base</code> — 포즈 한 줄(기준 프레임 1칸 + 걷기 6프레임)을 포즈 라이브러리에 저장합니다. <code>pose row turnaround</code>는 정면·옆·뒤 3칸(기준 디자인용).</li>
+  <li><code>python3 vn.py prompt "캐릭터 태그…" --pose poses/pose_….png --lora SakuLike_ILXL.safetensors:1.0 --fast --no-hands --no-face --cutout</code> — 그 포즈로 한 줄을 한 장에 그리고 배경을 지웁니다(생성 탭에서 같은 포즈·LoRA로 그려도 되지만 배경 제거는 터미널의 <code>--cutout</code>만 됩니다).</li>
+  <li><code>python3 vn.py px sprite 줄그림.png --cells 7 --drop-base --height 40 --palette 팔레트.hex --outline 0d0b0a --cell 48x56 --out 시트.png</code> — 실제 픽셀 크기로 줄이고(PixelOE), 팔레트 파일의 색만 쓰고, 알파를 1비트로 자르고, 발 바닥선과 머리 중심으로 칸에 정렬해 시트 PNG + JSON(프레임 위치·시간·피벗) + 확인용 그림을 저장합니다.</li>
+</ol>
+<ul>
+  <li><strong>기준 프레임</strong>: 모든 줄의 첫 칸을 같은 서 있는 자세로 그려 두면 그 칸의 키를 기준으로 줄 전체 배율이 정해져 줄마다 캐릭터 크기가 달라지지 않습니다. 출력되는 "칸별 키"가 기준과 많이 다른 프레임은 다시 그리세요.</li>
+  <li><strong>팔레트 하나</strong>: 캐릭터의 모든 프레임에 같은 팔레트 파일을 쓰세요. 프레임마다 따로 색을 줄이면 옷 색이 깜빡입니다. 게임 전체에 팔레트 하나를 두는 것이 가장 좋습니다.</li>
+  <li><strong>게임 엔진</strong>: 필터는 Point(최근접), 압축 없음, 모든 그림에 같은 Pixels Per Unit, 피벗은 JSON의 값(발 위치), 화면 전체를 정수 배로 확대하세요.</li>
+  <li>PixelOE는 한 번 받아 둡니다: <code>git clone https://github.com/KohakuBlueleaf/PixelOE envs/src/PixelOE</code>. 자세한 설명과 실측은 README의 "풀 도트 게임용 캐릭터"를 보세요.</li>
 </ul>
 </section>
