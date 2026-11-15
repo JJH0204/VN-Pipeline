@@ -133,7 +133,8 @@ python3 vn.py px sprite output/prompt/hero_walk_right_wai_seed2001_00001_.png --
 - **알파**는 1비트, 떨어져 있는 작은 조각은 지웁니다. `--outline rrggbb`는 실루엣 바깥에 1픽셀 테두리를 두릅니다(키에 포함).
 - 도트 LoRA: `SakuLike_ILXL.safetensors` (PixelArt - SakuLike_ILXL, Civitai 1788100, Illustrious용, 8배 도트로 그림). Civitai 표기상 결과물 판매 허용, 학습 자료는 다른 LoRA로 만든 AI 그림입니다.
 - 실측(M4 Pro, WAI v17 + LoRA + xinsir OpenPose 1.2): 3칸 1448×720 약 4분, 7칸 2016×512 약 4~8분(다른 작업이 GPU를 같이 쓰면 느려짐).
-- 한계(실측): 인물을 처음부터 40픽셀 크기(생성 그림에서 320px)로 그리면 옆모습에서 도트 화풍이 풀리고 어두운 옷이 뭉개졌습니다. 그래서 크게 그리고 줄입니다.
+- 한계(실측, 2026-11-15): 인물을 처음부터 40픽셀 크기(생성 그림에서 320px)로 그리면 옆모습에서 도트 화풍이 풀리고 어두운 옷이 뭉개졌습니다. 그래서 크게 그리고 줄입니다. 줄이는 비율은 LoRA의 큰 픽셀 기준 **2:1 안팎**이 깨끗했습니다(3칸 `--cell 384`: 인물 약 75도트 → 38px). 7칸 걷기 줄(`--cell 288`: 인물 약 48도트 → 38px, 1.26:1)은 뭉개졌고, 프레임 사이의 차이가 걸음이 아니라 자글거림으로 보였습니다(긴 코트가 다리를 가림). 작은 캐릭터의 걷기는 깨끗한 기준 프레임 하나를 부위별로 움직여 만드는 쪽이 나았고(배교자의 `docs/art/recipe/pastor.py`), 큰 자세 변화가 있는 동작만 줄 생성이 쓸모 있습니다.
+- **이펙트는 그리지 않고 코드로**: pixelfx(`envs/src/pixelfx`, MIT, 크레딧 필요)와 Node(`envs/tools/node/bin`)를 T7에 받아 두었습니다. `export PATH=$PWD/envs/tools/node/bin:$PATH; cd envs/src/pixelfx; node tools/render.mjs <이펙트> --sheet` 로 투명 시트 + JSON을 뽑고, `vnlib/pixelpost.py`의 `to_palette`로 게임 팔레트에 맞춥니다(예: 배교자의 `docs/art/recipe/effects.py`). 저장소의 글꼴 "Patch Pixel"은 MIT 밖이니 쓰지 마세요.
 
 ## 3D 모션 파이프라인 (통합 예정)
 
