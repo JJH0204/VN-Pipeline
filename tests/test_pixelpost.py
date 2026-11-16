@@ -120,6 +120,52 @@ def test_export_contract_and_validators():
         v_att = pp.validate_sheet(bad_att_path, palette=PAL)
         assert not v_att["ok"] and any("meta.attach.revolver 계약 위반" in e for e in v_att["errors"])
 
+        # 6) 캐릭터 폴더에 소품(cigarette_ember.png, revolver.png 등 다른 칸·피벗·단장 스프라이트)이 함께 있을 때:
+        #    소품은 자체 규격으로 검수하고, 동작 간 일관성(frameSize·pivot)은 해당 캐릭터의 동작 시트끼리만 비교해야 함
+        char_dir = d / "Pastor"
+        char_dir.mkdir()
+        pastor_cells = pp.align([pp.outline(_figure(False), (8, 8, 10)), pp.outline(_figure(True), (8, 8, 10))], (64, 64), (32, 56))
+        pastor_att = pp.attach_meta((32, 56), attach={"hand": [36, 34], "mouth": [[36, 15], [36, 15]]},
+                                    pieces={"revolver": {"sprite": "revolver", "at": "hand", "pivot": [2, 6]},
+                                            "ember": {"sprite": "cigarette_ember", "at": "mouth", "pivot": [0, 2]}},
+                                    n_frames=2)
+        pp.pack(pastor_cells, char_dir / "pastor_idle_down.png", 480, (32, 56), tags=[("idle_down", 0, 1, True)], extra=pastor_att)
+        pp.pack(pastor_cells, char_dir / "pastor_run_down.png", 60, (32, 56), tags=[("run_down", 0, 1, True)], extra=pastor_att)
+        ember_im = Image.new("RGBA", (5, 4), (0, 0, 0, 0))
+        ember_im.putpixel((2, 2), (232, 102, 24, 255))
+        pp.pack([ember_im, ember_im], char_dir / "cigarette_ember.png", [220, 120], (0, 2), tags=[("cigarette_ember", 0, 1, True)])
+        rev_im = Image.new("RGBA", (12, 9), (0, 0, 0, 0))
+        rev_im.putpixel((4, 4), (8, 8, 10, 255))
+        rev_im.save(char_dir / "revolver.png")
+
+        v_folder = pp.validate_character_sheets(char_dir, profile="apostate", char_id="pastor")
+        assert v_folder["ok"], v_folder
+        assert len(v_folder["results"]) == 4 and not v_folder["cross_errors"]
+        roles = {Path(r["path"]).name: r["role"] for r in v_folder["results"]}
+        assert roles == {
+            "cigarette_ember.png": "prop",
+            "pastor_idle_down.png": "character",
+            "pastor_run_down.png": "character",
+            "revolver.png": "prop",
+        }
+        v_folder_auto = pp.validate_character_sheets(char_dir, profile="apostate")
+        assert v_folder_auto["ok"] and not v_folder_auto["cross_errors"]
+
+        # 캐릭터 동작 시트끼리 피벗이 다르면 소품이 섞여 있어도 정확히 실패해야 함
+        pp.pack(pastor_cells, char_dir / "pastor_run_down.png", 60, (33, 56), tags=[("run_down", 0, 1, True)], extra=pastor_att)
+        v_folder_bad = pp.validate_character_sheets(char_dir, profile="apostate", char_id="pastor")
+        assert not v_folder_bad["ok"] and any("피벗(pivot)이 움직였습니다" in e for e in v_folder_bad["cross_errors"])
+
+        # 7) meta.nineSlice 검증 및 nine_slice 확대 합성
+        ns_im = Image.new("RGBA", (16, 16), (8, 8, 10, 255))
+        pp.pack([ns_im], d / "ui_frame.png", 100, (8, 8), extra={"nineSlice": [4, 4, 4, 4]})
+        assert pp.validate_sheet(d / "ui_frame.png", palette="apostate")["ok"]
+        stretched = pp.nine_slice(ns_im, [4, 4, 4, 4], (48, 32))
+        assert stretched.size == (48, 32)
+        pp.pack([ns_im], d / "ui_frame_bad.png", 100, (8, 8), extra={"nineSlice": [10, 4, 10, 4]})
+        v_ns_bad = pp.validate_sheet(d / "ui_frame_bad.png", palette="apostate")
+        assert not v_ns_bad["ok"] and any("meta.nineSlice" in e for e in v_ns_bad["errors"])
+
 
 def test_recipe_and_previews():
     assert prc.stride_ms(12.5, 6.5, 32) == 60

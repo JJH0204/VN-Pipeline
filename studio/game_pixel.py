@@ -203,20 +203,12 @@ class GamePixel:
         def _run():
             if not target.exists():
                 raise ApiError(404, f"검사할 경로가 없습니다: {rel}")
-            if target.is_dir():
-                paths = sorted(j.with_suffix(".png") for j in target.rglob("*.json")
-                               if j.with_suffix(".png").is_file() and j.stem != "provenance")
-                if cid:
-                    paths = [p for p in paths if p.name.startswith(f"{cid}_")]
-            else:
-                paths = [target]
+            paths = pp._expand_validate_paths(target)
+            if cid and any(p.name.lower().startswith(f"{cid.lower()}_") or p.parent.name.lower() == cid.lower() for p in paths):
+                paths = [p for p in paths if p.name.lower().startswith(f"{cid.lower()}_") or p.parent.name.lower() == cid.lower()]
             if not paths:
                 return {"ok": True, "results": [], "cross_errors": [], "message": "검사할 시트 파일(.png+.json)이 아직 없습니다"}
-            res = pp.validate_character_sheets(paths, profile=pid, char_id=cid) if cid or len(paths) == 1 else {
-                "ok": True, "results": [pp.validate_sheet(p, profile=pid) for p in paths], "cross_errors": [],
-            }
-            if not cid and len(paths) > 1:
-                res["ok"] = all(r["ok"] for r in res["results"])
+            res = pp.validate_character_sheets(paths, profile=pid, char_id=cid)
             for r in res["results"]:
                 try:
                     r["rel"] = rel_posix(Path(r["path"]), OUTPUT_DIR)

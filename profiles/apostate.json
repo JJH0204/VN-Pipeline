@@ -90,8 +90,8 @@
     {"dont": "머리가 몸보다 넓은 비율, 3등신 이하 (SD)", "instead": "마스코트로 읽힘. 머리 9px에 키 49px(5.2등신)을 지킨다"},
     {"dont": "크고 둥근 머리카락, 뻗친 곱슬 뭉치", "instead": "짧고 납작한 검은 머리, 이마가 드러남"},
     {"dont": "눈의 흰자·눈동자·눈썹·볼터치·웃는 입", "instead": "만화 얼굴로 읽힘. 눈은 눈두덩 그늘 한 줄(skin1), 입은 그리지 않음"},
-    {"dont": "둥근 얼굴, 둥근 가면, 둥근 두건", "instead": "순하게 읽힘. 턱은 좁아지고 가면·두건은 아래위가 뾰족한 첨두 아치"},
-    {"dont": "가면의 짧은 눈·세로 눈·눈 밑 줄", "instead": "이모티콘(:|, -_-, T_T)으로 읽힘. 가장자리까지 트인 가는 가로 눈구멍만"},
+    {"dont": "뾰족한 고깔 두건(KKK·카피로테 연상), 둥근 얼굴, 둥근 가면", "instead": "고깔 두건은 KKK/카피로테로 읽히고 둥근 얼굴은 순하게 읽힘. 수호천사는 후광 아래 평평한 정수리에서 얼굴 전체를 덮어 가슴까지 곧게 흘러내리는 베일(면사포·수의 천)을 씀"},
+    {"dont": "가면의 짧은 눈·세로 눈·눈 밑 줄, 또는 고깔 두건에 뚫린 눈구멍", "instead": "이모티콘(:|, -_-, T_T)이나 KKK 두건으로 읽힘. 눈구멍 없이 얼굴 전체를 덮은 천의 수직 주름과 눈두덩의 얕은 그늘 골만 표현"},
     {"dont": "통통 튀는 움직임, 찌그러졌다 늘어나는 변형", "instead": "몸의 오르내림은 ±1px, 죽음은 굳은 채 쓰러짐"},
     {"dont": "대기 중 몸·날개·후광이 따로 흔들림", "instead": "살아 있는 인형처럼 보임. 천사는 통째로 1px만 오르내림"},
     {"dont": "후광의 가시, 왕관 모양", "instead": "작은 크기에서 왕관으로 읽힘. 가늘고 단단한 고리 하나"},
@@ -161,15 +161,16 @@
       "outline": "3e3018",
       "hover": 4,
       "radius_units": 0.55,
-      "prompt": "solo, angel, statue, tall, androgynous, white porcelain mask, narrow elongated mask, blank mask, featureless mask, two thin horizontal eye slits, no mouth, no nose, covered face, white hooded robe, hood up, long straight robe, vertical folds, gold trim, thin golden halo, large white feathered wings, folded wings, holding golden flanged mace, floating, eerie, ominous, cold, hard shadow",
-      "negative": "shield, face, eyes, mouth, nose, cute, chibi, round eyes, big eyes, skull, pupils, blush, hair, shadow, text, multiple girls, legs, feet",
+      "prompt": "solo, angel, statue, tall, androgynous, face-covering white veil, funeral veil, draped cloth covering entire face from crown to chest, flat crown under halo, faceless, no eyes, no mouth, no nose, white vestments, long straight robe, vertical folds, gold trim, thin golden halo, large white feathered wings, folded wings, holding golden flanged mace, floating, eerie, ominous, cold, film noir, hard shadow",
+      "negative": "hood, pointed hood, cone hood, capirote, mask, eye slits, eye holes, shield, face, eyes, mouth, nose, cute, chibi, round eyes, big eyes, skull, pupils, blush, hair, shadow, text, multiple girls, legs, feet",
       "design_lock": {
         "turnaround": "reference/guardian_turnaround.png",
         "mood": "reference/guardian_noir_mood.png",
         "seed": 3001,
         "must_keep": [
-          "뾰족한 첨두 아치 두건 달린 기둥처럼 곧은 흰 긴 옷, 금 띠와 밑단",
-          "두건 속 어둠에 뜬 좁고 긴 흰 가면: 가장자리까지 트인 가는 가로 눈구멍 둘뿐, 코·입·무늬 없음",
+          "후광 아래 평평한 정수리에서 얼굴 전체를 덮어 가슴까지 곧게 흘러내리는 흰 베일(면사포·수의 천): 뾰족한 꼭대기나 고깔 실루엣이 정면·옆·뒤 어느 방향에서도 없어야 함",
+          "눈구멍·코·입 없이 천 위로 드리운 수직 주름과 눈두덩의 서늘한 그늘 골, 가슴 위 금 테두리 마감",
+          "기둥처럼 곧은 흰 긴 옷(세로 주름 = 기둥의 홈), 가운데 금 띠와 금 밑단",
           "가시 없는 가는 금 고리 후광 (가시는 왕관처럼 읽혀 제외)",
           "칼날처럼 접은 세로 깃털 날개 (공격 예비 때 활짝 펼침)",
           "금 플랜지 철퇴 (대기 때 머리를 아래로, 직각 회전만)",
@@ -177,6 +178,7 @@
           "발이 없고 바닥에서 4px 떠 있음, 부위마다 금빛 테두리(3e3018)를 따로 둘러 겹침"
         ],
         "dropped": [
+          "뾰족한 고깔 두건과 눈구멍 가면 (KKK 두건이나 세마나 산타 카피로테처럼 읽혀 전면 베일로 교체)",
           "후광의 가시 (왕관처럼 읽힘)",
           "빛으로 흩어지는 죽음 연출 (석상처럼 굳은 채 쓰러짐으로 변경)"
         ]

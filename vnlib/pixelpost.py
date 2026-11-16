@@ -114,6 +114,14 @@ LICENSES = {
     },
     "ComfyUI": {"name": "ComfyUI", "level": "ok", "commercial": True, "license": "GPL-3.0 (도구로만 사용)", "note": "생성 엔진."},
     "Node.js": {"name": "Node.js", "level": "ok", "commercial": True, "license": "MIT", "note": "pixelfx 실행 런타임."},
+    "Galmuri": {
+        "name": "Galmuri (갈무리 한글 픽셀 글꼴, v2.40.4)",
+        "level": "credit_required",
+        "commercial": True,
+        "credit_required": True,
+        "license": "SIL Open Font License 1.1 (© 2019–2025 Lee Minseo, github.com/quiple/galmuri)",
+        "note": "상업용 게임 임베딩 및 배포 가능. OFL 1.1 전문(Assets/Art/Fonts/OFL.txt) 및 저작권 표기 포함.",
+    },
 }
 
 
@@ -601,21 +609,135 @@ def validate_sheet(path, profile=None, char_id=None, palette=None, cell=None, pi
                     continue
                 errs.append(f"meta.attach.{k} 계약 위반: PixelArtImporter.cs 는 [x, y] 또는 길이 {len(frames)}의 ([x, y]|null) 배열만 읽습니다 (현재 값: {v!r})")
 
+    ns = meta.get("nineSlice")
+    if ns is not None:
+        if not (isinstance(ns, (list, tuple)) and len(ns) == 4 and all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in ns)):
+            errs.append(f"meta.nineSlice 는 [left, bottom, right, top] 음이 아닌 정수 4개여야 합니다: {ns!r}")
+        elif ns[0] + ns[2] > fw or ns[1] + ns[3] > fh:
+            errs.append(f"meta.nineSlice({ns}) 테두리 합이 칸 크기({fw}×{fh})를 넘습니다")
+
     return {"ok": not errs, "path": str(path), "errors": errs, "frames": len(frames),
-            "cell": [fw, fh] if _is_point(fs) else None, "pivot": list(got_pivot) if _is_point(got_pivot) else None}
+            "cell": [fw, fh] if _is_point(fs) else None, "pivot": list(got_pivot) if _is_point(got_pivot) else None,
+            "nineSlice": list(ns) if isinstance(ns, (list, tuple)) and len(ns) == 4 else None}
+
+
+def _is_preview_png(p):
+    s = p.stem.lower()
+    return (p.name.endswith(".preview.png")
+            or any(s.endswith(k) for k in ("_preview", "_preview_1x", "_1x", "_x3", "_check"))
+            or any(s.startswith(k) for k in ("mockup", "compare_", "palette")))
+
+
+def _expand_validate_paths(paths):
+    if isinstance(paths, (str, Path)):
+        paths = [paths]
+    out = []
+    for item in paths:
+        p = Path(item)
+        if p.is_dir():
+            out.extend(sorted(f for f in p.rglob("*.png") if not _is_preview_png(f)))
+        else:
+            out.append(p)
+    return out
+
+
+def _collect_piece_stems(prof, paths):
+    pieces = set()
+    if prof:
+        for ch in (prof.get("characters") or {}).values():
+            for pinfo in (ch.get("pieces") or {}).values():
+                sp = (pinfo or {}).get("sprite")
+                if isinstance(sp, dict):
+                    pieces.update(Path(str(v)).stem.lower() for v in sp.values() if v)
+                elif isinstance(sp, str):
+                    pieces.add(Path(sp).stem.lower())
+    for p in paths:
+        jp = Path(p).with_suffix(".json")
+        if jp.is_file():
+            try:
+                doc = json.loads(jp.read_text(encoding="utf-8"))
+                for pinfo in ((doc.get("meta") or {}).get("pieces") or {}).values():
+                    sp = (pinfo or {}).get("sprite")
+                    if isinstance(sp, dict):
+                        pieces.update(Path(str(v)).stem.lower() for v in sp.values() if v)
+                    elif isinstance(sp, str):
+                        pieces.add(Path(sp).stem.lower())
+            except Exception:
+                pass
+    return pieces
 
 
 def validate_character_sheets(paths, profile=None, char_id=None, palette=None, cell=None, pivot=None, outline_color=None):
-    """한 캐릭터의 여러 동작 시트를 한꺼번에 검사하고, 동작 사이에 칸 크기나 피벗이 흔들리지 않는지 확인한다."""
-    results = [validate_sheet(p, profile=profile, char_id=char_id, palette=palette, cell=cell,
-                              pivot=pivot, outline_color=outline_color) for p in paths]
+    """한 캐릭터(또는 폴더)의 여러 동작 시트와 부속 소품을 검사하고, 같은 캐릭터의 동작 시트 사이에만 칸 크기·피벗 일관성을 확인한다."""
+    targets = _expand_validate_paths(paths)
+    prof = load_profile(profile) if profile else None
+    pal = load_palette(palette if palette is not None else prof) if (palette is not None or prof) else None
+    chars_map = {k.lower(): k for k in (prof.get("characters") or {})} if prof else {}
+    piece_stems = _collect_piece_stems(prof, targets)
+    has_any_json = any(Path(p).with_suffix(".json").is_file() for p in targets)
+
+    target_cids = set()
+    if char_id:
+        target_cids.add(char_id.lower())
+    for p in targets:
+        pref = Path(p).stem.split("_")[0].lower()
+        if pref in chars_map:
+            target_cids.add(pref)
+    if not target_cids and not prof:
+        prefs = [Path(p).stem.split("_")[0].lower() for p in targets
+                 if "_" in Path(p).stem and Path(p).stem.lower() not in piece_stems and Path(p).with_suffix(".json").is_file()]
+        counts = {k: prefs.count(k) for k in set(prefs) if prefs.count(k) >= 2}
+        if len(counts) == 1 and len(targets) > next(iter(counts.values())):
+            target_cids.update(counts.keys())
+
+    has_prefixed = {cid: any(Path(p).stem.lower().startswith(f"{cid}_") for p in targets) for cid in target_cids}
+
+    results = []
+    by_char = {}
+    for p in targets:
+        p = Path(p)
+        stem_low = p.stem.lower()
+        pref = stem_low.split("_")[0]
+        has_json = p.with_suffix(".json").is_file()
+
+        is_prop = (stem_low in piece_stems) or (not has_json and has_any_json)
+        file_cid = None
+        if not is_prop:
+            if char_id:
+                cid_low = char_id.lower()
+                if has_prefixed.get(cid_low) and not stem_low.startswith(f"{cid_low}_"):
+                    is_prop = True
+                else:
+                    file_cid = chars_map.get(cid_low, char_id)
+            elif pref in chars_map and stem_low.startswith(f"{pref}_"):
+                file_cid = chars_map[pref]
+            elif pref in target_cids and stem_low.startswith(f"{pref}_"):
+                file_cid = pref
+            elif not prof and (cell is not None or pivot is not None or not target_cids):
+                file_cid = "default"
+            else:
+                is_prop = True
+
+        if is_prop:
+            r = validate_sheet(p, profile=prof, char_id=None, palette=pal,
+                               cell=None, pivot=None, outline_color=None, require_json=has_json)
+            r["role"] = "prop"
+        else:
+            use_cid = file_cid if (prof and file_cid in (prof.get("characters") or {})) else char_id
+            r = validate_sheet(p, profile=prof, char_id=use_cid, palette=pal,
+                               cell=cell, pivot=pivot, outline_color=outline_color, require_json=True)
+            r["role"] = "character"
+            by_char.setdefault(file_cid or "default", []).append(r)
+        results.append(r)
+
     cross_errors = []
-    cells_seen = {tuple(r["cell"]): r["path"] for r in results if r.get("cell")}
-    pivots_seen = {tuple(r["pivot"]): r["path"] for r in results if r.get("pivot")}
-    if len(cells_seen) > 1:
-        cross_errors.append(f"동작 사이에 칸 크기(frameSize)가 다릅니다: { {k: Path(v).name for k, v in cells_seen.items()} }")
-    if len(pivots_seen) > 1:
-        cross_errors.append(f"동작 사이에 피벗(pivot)이 움직였습니다: { {k: Path(v).name for k, v in pivots_seen.items()} }")
+    for char_results in by_char.values():
+        cells_seen = {tuple(r["cell"]): r["path"] for r in char_results if r.get("cell")}
+        pivots_seen = {tuple(r["pivot"]): r["path"] for r in char_results if r.get("pivot")}
+        if len(cells_seen) > 1:
+            cross_errors.append(f"동작 사이에 칸 크기(frameSize)가 다릅니다: { {k: Path(v).name for k, v in cells_seen.items()} }")
+        if len(pivots_seen) > 1:
+            cross_errors.append(f"동작 사이에 피벗(pivot)이 움직였습니다: { {k: Path(v).name for k, v in pivots_seen.items()} }")
     ok = all(r["ok"] for r in results) and not cross_errors
     return {"ok": ok, "results": results, "cross_errors": cross_errors}
 
@@ -674,6 +796,36 @@ def _put_sprite(scene, im, x, y, pivot=None, flip=False, alpha_mul=1.0):
     scene.alpha_composite(im, (int(round(x - px)), int(round(y - py))))
 
 
+def nine_slice(im, border, size):
+    """9-슬라이스(Nine-Slice) 확대 합성. border = [left, bottom, right, top] (Unity SpriteRect.border 순서), size = (w, h)."""
+    im = im.convert("RGBA")
+    sw, sh = im.size
+    tw, th = int(size[0]), int(size[1])
+    L, B, R, T = [int(v) for v in border]
+    out = Image.new("RGBA", (tw, th), (0, 0, 0, 0))
+    cw, ch = max(0, tw - L - R), max(0, th - T - B)
+
+    def paste_part(sx0, sy0, sx1, sy1, dx0, dy0, dw, dh):
+        if dw <= 0 or dh <= 0 or sx1 <= sx0 or sy1 <= sy0:
+            return
+        part = im.crop((sx0, sy0, sx1, sy1))
+        if part.size != (dw, dh):
+            part = part.resize((dw, dh), Image.Resampling.NEAREST)
+        out.paste(part, (dx0, dy0))
+
+    paste_part(L, T, sw - R, sh - B, L, T, cw, ch)
+    paste_part(L, 0, sw - R, T, L, 0, cw, T)
+    paste_part(L, sh - B, sw - R, sh, L, th - B, cw, B)
+    paste_part(0, T, L, sh - B, 0, T, L, ch)
+    paste_part(sw - R, T, sw, sh - B, tw - R, T, R, ch)
+    paste_part(0, 0, L, T, 0, 0, L, T)
+    paste_part(sw - R, 0, sw, T, tw - R, 0, R, T)
+    paste_part(0, sh - B, L, sh, 0, th - B, L, B)
+    paste_part(sw - R, sh - B, sw, sh, tw - R, th - B, R, B)
+    return out
+
+
+
 def compose_mockup(spec, out_path, profile="apostate", scale=3):
     """타깃 해상도(예: 640×360) 목업 합성기.
     spec: dict 또는 JSON 파일 경로 또는 시트 폴더 경로.
@@ -708,6 +860,15 @@ def compose_mockup(spec, out_path, profile="apostate", scale=3):
     shadow_alpha = float(spec.get("shadow_alpha", prof.get("shadow_alpha", 0.4)))
     scene = Image.new("RGBA", (W, H), tuple(bg) + (255,))
 
+    if spec.get("background_image"):
+        bg_p = Path(spec["background_image"])
+        if not bg_p.is_file():
+            bg_p = base_dir / bg_p
+        bg_im = Image.open(bg_p).convert("RGBA")
+        if bg_im.size != (W, H):
+            bg_im = bg_im.resize((W, H), Image.Resampling.NEAREST)
+        scene.alpha_composite(bg_im, (0, 0))
+
     if spec.get("floor_tile"):
         ft = Image.open(base_dir / spec["floor_tile"]).convert("RGBA")
         wy = int(spec.get("wall_y", 0))
@@ -729,7 +890,15 @@ def compose_mockup(spec, out_path, profile="apostate", scale=3):
         frames, meta = sheet_frames(base_dir / it["sheet"])
         fi = min(int(it.get("frame", 0)), len(frames) - 1)
         f = frames[fi]
-        piv = it.get("pivot") or meta.get("pivot") or [f.width // 2, f.height // 2]
+        ns_border = it.get("nineSlice") or meta.get("nineSlice")
+        if it.get("size") and ns_border:
+            f = nine_slice(f, ns_border, it["size"])
+            piv = it.get("pivot") or [0, 0]
+        else:
+            piv = it.get("pivot") or meta.get("pivot") or [f.width // 2, f.height // 2]
+        if it.get("crop"):
+            cx0, cy0, cw, ch = [int(v) for v in it["crop"]]
+            f = f.crop((cx0, cy0, cx0 + cw, cy0 + ch))
 
         def draw_pieces(behind):
             att = meta.get("attach") or {}
@@ -772,32 +941,44 @@ def compose_mockup(spec, out_path, profile="apostate", scale=3):
     return rgb_out
 
 
-def _load_compare_frames(src, picks=None):
-    """src: Image 목록, 시트 PNG 경로, 또는 'git_rev:rel/path.png' (선택: repo_dir)."""
-    if isinstance(src, (list, tuple)) and src and isinstance(src[0], Image.Image):
-        fr = list(src)
-    else:
-        s = str(src)
-        if ":" in s and not Path(s).exists():
-            rev, rel = s.split(":", 1)
-            repo = ROOT
-            if "@" in rev:
-                 repo_str, rev = rev.split("@", 1)
-                 repo = Path(repo_str)
-            png_bytes = subprocess.run(["git", "-C", str(repo), "show", f"{rev}:{rel}"], capture_output=True, check=True).stdout
-            im = Image.open(io.BytesIO(png_bytes)).convert("RGBA")
-            jrel = str(Path(rel).with_suffix(".json"))
-            j_res = subprocess.run(["git", "-C", str(repo), "show", f"{rev}:{jrel}"], capture_output=True)
-            if j_res.returncode == 0:
-                meta = json.loads(j_res.stdout)
-                fr = [im.crop((f["frame"]["x"], f["frame"]["y"], f["frame"]["x"] + f["frame"]["w"], f["frame"]["y"] + f["frame"]["h"]))
-                      for f in meta["frames"]]
-            else:
-                fr = [im]
+def _load_single_compare_source(s, picks=None):
+    if "#" in s and not Path(s).exists():
+        s, pick_str = s.rsplit("#", 1)
+        picks = [int(x) for x in pick_str.split(",") if x.strip().isdigit()]
+    if ":" in s and not Path(s).exists():
+        rev, rel = s.split(":", 1)
+        repo = ROOT
+        if "@" in rev:
+            repo_str, rev = rev.split("@", 1)
+            repo = Path(repo_str)
+        png_bytes = subprocess.run(["git", "-C", str(repo), "show", f"{rev}:{rel}"], capture_output=True, check=True).stdout
+        im = Image.open(io.BytesIO(png_bytes)).convert("RGBA")
+        jrel = str(Path(rel).with_suffix(".json"))
+        j_res = subprocess.run(["git", "-C", str(repo), "show", f"{rev}:{jrel}"], capture_output=True)
+        if j_res.returncode == 0:
+            meta = json.loads(j_res.stdout)
+            fr = [im.crop((f["frame"]["x"], f["frame"]["y"], f["frame"]["x"] + f["frame"]["w"], f["frame"]["y"] + f["frame"]["h"]))
+                  for f in meta["frames"]]
         else:
-            fr, _ = sheet_frames(s)
+            fr = [im]
+    else:
+        fr, _ = sheet_frames(s)
     if picks:
         fr = [fr[i] for i in picks if i < len(fr)]
+    return fr
+
+
+def _load_compare_frames(src, picks=None):
+    """src: Image 목록, 시트 PNG 경로, 'git_rev:rel/path.png[#0,2]', 또는 '+'로 이어 붙인 여러 시트."""
+    if isinstance(src, (list, tuple)) and src and isinstance(src[0], Image.Image):
+        fr = list(src)
+        if picks:
+            fr = [fr[i] for i in picks if i < len(fr)]
+    else:
+        parts = [p for p in str(src).split("+") if p]
+        fr = []
+        for part in parts:
+            fr.extend(_load_single_compare_source(part, picks if len(parts) == 1 else None))
     boxes = [f.getbbox() for f in fr if f.getbbox()]
     if boxes:
         top, bottom = min(b[1] for b in boxes), max(b[3] for b in boxes)

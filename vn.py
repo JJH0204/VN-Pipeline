@@ -30,6 +30,7 @@ import argparse
 import json
 import os
 import shlex
+import subprocess
 import sys
 import time
 import uuid
@@ -647,16 +648,7 @@ def px_main(argv):
         return
 
     if a.cmd == "validate":
-        targets = []
-        for p_str in a.paths:
-            p = Path(p_str)
-            if p.is_dir():
-                found = sorted(j.with_suffix(".png") for j in p.rglob("*.json") if j.with_suffix(".png").is_file() and j.stem != "provenance")
-                if a.char:
-                    found = [f for f in found if f.name.startswith(f"{a.char}_")]
-                targets.extend(found)
-            else:
-                targets.append(p)
+        targets = pp._expand_validate_paths(a.paths)
         if not targets:
             ap.error("검사할 PNG 파일이 없습니다")
         if a.single:
@@ -673,7 +665,9 @@ def px_main(argv):
                                            palette=a.palette, cell=a.cell, pivot=a.pivot, outline_color=a.outline)
         for r in res["results"]:
             status = "PASS" if r["ok"] else "FAIL"
-            detail = f" ({r['frames']}f, 칸 {r['cell']}, 피벗 {r['pivot']})" if r["ok"] else f" — {'; '.join(r['errors'])}"
+            role_tag = " [소품/단독]" if r.get("role") == "prop" else ""
+            ns_tag = f", 9-slice {r['nineSlice']}" if r.get("nineSlice") else ""
+            detail = f"{role_tag} ({r['frames']}f, 칸 {r['cell']}, 피벗 {r['pivot']}{ns_tag})" if r["ok"] else f"{role_tag} — {'; '.join(r['errors'])}"
             print(f"{status}  {r['path']}{detail}")
         for ce in res["cross_errors"]:
             print(f"FAIL  [동작 간 일관성] {ce}")

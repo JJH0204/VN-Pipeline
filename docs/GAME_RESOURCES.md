@@ -126,7 +126,8 @@ $PY vn.py px provenance --check wai,SakuLike_ILXL.safetensors,controlnet-openpos
 ### 계약 핵심 주의사항
 - **Unity 엔진 설정**: Texture Type `Sprite`, Filter Mode `Point`, Compression `None`, Pixels Per Unit = 프로필의 `ppu`(배교자는 `32`), Mip Map 끔.
 - **`meta.pivot` vs `meta.pivotNormalized`**: `meta.pivot`은 칸 왼쪽 위 기준 픽셀 `[px, py]`(발 바닥선 중심)이고, `meta.pivotNormalized`는 Unity Sprite 규격(왼쪽 아래 원점, `[px / w, 1 - py / h]`)입니다.
-- **한 캐릭터의 모든 동작 시트는 반드시 같은 `frameSize`와 같은 `pivot`을 써야 합니다.** 동작마다 피벗이 다르면 애니메이션 전환 때 캐릭터가 순간이동하듯 튐(`px validate`가 자동 차단).
+- **한 캐릭터의 모든 동작 시트는 반드시 같은 `frameSize`와 같은 `pivot`을 써야 합니다.** 동작마다 피벗이 다르면 애니메이션 전환 때 캐릭터가 순간이동하듯 튐(`px validate`가 자동 차단). 단, 같은 캐릭터 폴더 안에 들어 있는 부속 소품·무기·부착물(예: `Pastor/cigarette_ember.png`, `Pastor/revolver.png`, `Guardian/shield_*.png`)은 캐릭터 동작 시트와 칸 크기·피벗이 다르므로 `px validate`가 소품은 자체 규격(팔레트·1비트 알파·자체 JSON)으로 따로 검수하고, 동작 간 일관성(`frameSize`·`pivot`)은 해당 캐릭터의 애니메이션 시트끼리만 비교합니다.
+- **9-슬라이스(Nine-Slice) UI 패널 계약 (`meta.nineSlice`)**: 늘여서 쓰는 UI 패널·게이지 시트는 JSON의 `meta.nineSlice`에 `[left, bottom, right, top]`(음이 아닌 정수 픽셀 4개, Unity `SpriteRect.border` 순서)을 기록합니다. `px validate`가 테두리 합(`left + right <= w`, `bottom + top <= h`)을 자동 검증하며, `vnlib.pixelpost.nine_slice(im, border, size)`와 `compose_mockup`에서 동일하게 읽습니다.
 - **`meta.attach`에는 점(`[x, y]` 또는 프레임별 `([x, y] | null)` 목록)만 넣어야 합니다.** `PixelArtImporter.cs`는 `meta.attach`의 모든 속성을 좌표로 파싱해 피벗 기준 유닛(`(x - px) / PPU, (py - y) / PPU`)으로 변환합니다. 조각 스프라이트 정보나 부유 높이를 `meta.attach` 안에 넣으면 임포터가 멈추므로 반드시 `meta.pieces`, `meta.hover`, `meta.attachFromPivot`으로 분리합니다(`vnlib.pixelpost.attach_meta`와 `px validate`가 이를 강제함).
 
 ---
@@ -142,6 +143,9 @@ $PY vn.py px provenance --check wai,SakuLike_ILXL.safetensors,controlnet-openpos
 | **프레임마다 따로 색상 양자화(Quantize)** | 프레임마다 선택되는 대표 색이 조금씩 달라져 애니메이션 재생 시 옷과 얼굴 색이 깜빡임. | 게임 전체에 **고정 마스터 팔레트 1개**만 두고 Oklab 거리로 매핑하며, `px validate`가 팔레트 밖의 색을 실패 처리. |
 | **밝은 천국 바닥에서 흰 불티·연기가 안 보임** | 검은 배경에서만 이펙트를 보고 만들었더니 밝은 대리석 바닥(`#ccd0d1`) 위에서 흰 연기가 사라짐. | 모든 프리뷰(`px preview`, `px fx`)를 **회색·밝은 바닥·어두운 바닥 3종 배경**에서 **1배와 3배**로 뽑아 최소 3번 검수. 흰색은 진한 불씨·어두운 재색 테두리 안쪽에만 배치. |
 | **`meta.attach`에 조각 정보를 함께 넣음 (v3 초기)** | `PixelArtImporter.cs`가 점이 아닌 값을 좌표로 읽으려다 임포트 중단. | `attach_meta()`가 `meta.attach`에는 점만 남기고 `meta.attachFromPivot`, `meta.pieces`, `meta.hover`로 분리하며 `px validate`가 계약 위반을 차단. |
+| **수호천사 고깔 두건+눈구멍 가면이 KKK 두건·카피로테로 오독 (v3 → v3.1)** | 흰 고깔 두건에 눈구멍만 뚫은 실루엣이 서구권에서 KKK 두건이나 세마나 산타 카피로테로 읽힘. | v3.1에서 고깔 두건과 눈구멍을 폐기하고, 후광 아래 평평한 정수리에서 가슴까지 곧게 흘러내리는 **전면 안면 베일(면사포·수의 천)**로 교체(`do_not` 및 디자인 잠금에 반영). |
+| **캐릭터 폴더 전체에 `px validate` 실행 시 소품 때문에 오탐 실패** | `Pastor/` 안의 `cigarette_ember.png`(5×4)·`revolver.png`(12×9 단장)까지 목사 본체(64×64)와 피벗·칸 크기를 비교해 실패 처리됨. | `validate_character_sheets`가 `pieces` 및 비동작 소품 시트·단장 스프라이트를 자동 분리해 자체 규격으로 검수하고, 동작 간 `frameSize`·`pivot` 일관성은 해당 캐릭터의 동작 시트끼리만 비교하도록 수정. |
+| **`vn.py px recipe` 실행 시 `subprocess` 미임포트 오류 및 `px compare` 다중 시트 비교 한계** | `vn.py` 상단에 `subprocess`가 빠져 `px recipe <스크립트.py>` 실행이 멈추고, `px compare`가 시트 1개 단위만 비교 가능했음. | `vn.py`에 `subprocess`를 임포트하고, `px compare`가 `+`로 이어 붙인 다중 시트 및 `#0,2` 프레임 인덱스(`repo@rev:path.png#0,2`)를 지원하도록 개선. |
 
 ---
 
@@ -157,6 +161,7 @@ $PY vn.py px provenance --check wai,SakuLike_ILXL.safetensors,controlnet-openpos
 | `birefnet.safetensors` (BiRefNet) | **OK** | 가능 | 원 저장소 `MIT`. 배경 제거(`--cutout`)에 사용. |
 | `PixelOE` | **OK** | 가능 | `Apache-2.0`. 윤곽선 보존 축소. |
 | `pixelfx` | **크레딧 필수** | 가능 (크레딧 표기) | `MIT` (© 2026 Patch, © 2026 Hugo Duprez). 게임 크레딧 화면·배포물에 MIT 라이선스 전문 표기 필수(`CREDITS.md` 자동 생성). **저장소의 글꼴 `"Patch Pixel"`은 MIT 밖이므로 절대 사용 금지.** |
+| `Galmuri` (`Galmuri7/9/11/14.ttf`) | **라이선스 포함 필수** | 가능 (OFL 1.1 전문 포함) | `SIL Open Font License 1.1` (© 2019–2025 Lee Minseo, `github.com/quiple/galmuri`). 상업용 게임 임베딩·배포 허용(폰트 파일 단독 유료 판매만 금지, `Assets/Art/Fonts/OFL.txt` 동봉 및 크레딧 표기). |
 
 ---
 
