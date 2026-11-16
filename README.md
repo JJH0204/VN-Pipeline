@@ -107,24 +107,36 @@ scripts/stop_studio.sh
 - **아이콘** (`icon`): 한 줄에 하나(`파일이름: 설명` 가능), 세트 전체가 같은 시드. 스타일 게임 아이템·플랫·앱 아이콘·도트. 앱 아이콘은 모델이 그린 심볼(배경 제거, 테두리에 맞춰 긴 변 64%)을 코드로 그린 둥근 사각형 색 타일(`input/icon_tiles/`, 8색·자동 순환)에 합성. 원본 `output/icons/세트/이름_seed….png` + 크기별 `output/icons/세트/<N>px/`.
 - 세 모드 모두 ComfyUI 기본 노드만 씁니다(추가 설치 없음). 썸네일·라이트박스는 작은 그림을 최근접 확대로 보여 줍니다.
 
-### 풀 도트 게임용 캐릭터 (도트 LoRA → 실제 픽셀 스프라이트 시트, CLI)
+### 풀 도트 게임용 캐릭터 · 리소스 파이프라인 (`vn.py px` & VN Studio `도트` 탭)
 
-탑다운 게임에 넣을 작은 도트 캐릭터(예: 키 40픽셀)를 만드는 흐름입니다. 그림은 도트 LoRA로 **크게** 그리고(작게 그리면 뭉개짐), 후처리(`vn.py px`, 엔진 불필요)가 게임 속 픽셀 크기로 줄여 팔레트·알파·정렬을 맞춥니다.
+탑다운 게임에 넣을 도트 캐릭터·소품·이펙트를 만드는 전체 흐름입니다. 자세한 엔드투엔드 가이드, 실패 사례, Unity JSON 계약, 아직 사람이나 AI 에이전트가 필요한 단계는 **[`docs/GAME_RESOURCES.md`](docs/GAME_RESOURCES.md)** 에 정리되어 있으며, VN Studio 웹 화면의 **`도트` 탭 › `풀 도트 게임 리소스`** 에서도 프로필 선택·디자인 잠금·레시피 실행·후처리·검수·이펙트 렌더·목업·출처 생성을 바로 실행할 수 있습니다.
+
+그림은 도트 LoRA로 **크게** 그리고(작게 그리면 뭉개짐), 후처리(`vn.py px`, 엔진 불필요)가 게임 아트 프로필(`profiles/apostate.json`)의 픽셀 크기·마스터 팔레트·1비트 알파·피벗·부착점 계약에 맞춰 줄이고 검수합니다.
 
 ```bash
-# 1) 포즈 한 줄 만들기 (input/poses/ 에 저장되고 이름을 알려 줌)
+# 0) 게임 아트 프로필(해상도·PPU·32색 팔레트·캐릭터 규격·하지 말 것) 확인 및 디자인 잠금 3면 기준도 생성
+python3 vn.py px profile apostate
+python3 vn.py px turnaround --profile apostate --char pastor --seed 2001
+
+# 1) 작은 캐릭터(36~64px) 동작 시트: 부위 조립 레시피 템플릿 생성 및 실행 (엔진 불필요, 권장)
+python3 vn.py px recipe --init choir --profile apostate --out out/recipe_choir.py
+python3 vn.py px recipe out/recipe_choir.py --out out/choir
+
+# 2) 또는 AI 포즈 한 줄로 그려 후처리하기 (큰 자세 변화·단일 오브젝트용)
 python3 vn.py pose row turnaround                    # 서 있는 정면·옆·뒤 3칸: 기준 디자인
 python3 vn.py pose row turnaround --heads 2.2        # SD(2~4등신) 뼈대. 실측: 7등신 뼈대에 chibi 태그만 붙이면 6등신으로 나온다
 python3 vn.py pose row walk --dir right --base       # 기준 프레임 1칸 + 걷기 6프레임
-
-# 2) 그 포즈로 한 장에 한 줄 그리기 (도트 LoRA, 얼굴·손 보정 없이, 배경 제거)
 python3 vn.py prompt "<캐릭터 태그>, (from side:1.1), profile, facing right, walking, full body, simple background, white background" \
   --pose poses/pose_….png --pose-model controlnet-openpose-sdxl-1.0.safetensors --pose-strength 1.2 \
   --lora SakuLike_ILXL.safetensors:1.0 --fast --no-hands --no-face --cutout --seed 2001 --name hero_walk_right
-
-# 3) 실제 픽셀 스프라이트 시트로 (PNG + JSON + 확인용 .preview.png)
 python3 vn.py px sprite output/prompt/hero_walk_right_wai_seed2001_00001_.png --cells 7 --drop-base \
-  --height 40 --palette palette.hex --outline 0d0b0a --cell 48x56 --out out/hero_walk_right.png
+  --profile apostate --char pastor --view right --out out/pastor_walk_right.png
+
+# 3) 시트·Unity 계약 검수, pixelfx 이펙트 렌더, 640×360 목업 합성, 출처(PROVENANCE.md · CREDITS.md) 생성
+python3 vn.py px validate out/choir --profile apostate --char choir
+python3 vn.py px fx profiles/apostate_fx --profile apostate --out out/effects
+python3 vn.py px mockup out/choir --profile apostate --out out/mockup.png
+python3 vn.py px provenance out/choir --out-dir out/choir
 ```
 
 - **기준 프레임(`--base`)**: 모든 줄의 첫 칸을 같은 서 있는 자세로 그려 두고, `px sprite`가 그 칸의 키를 `--height` 픽셀에 맞추는 배율을 줄 전체에 씁니다. 줄마다 캐릭터 크기가 달라지는 것을 막고, 출력되는 "칸별 키"로 튀는 프레임을 찾습니다. `--drop-base`는 그 칸을 시트에서 뺍니다.
@@ -235,8 +247,16 @@ python3 vn.py prompt "waving, park, cherry blossoms" --char haru
 | `pose detect` | 그림에서 자세를 감지해 `input/poses/`에 저장하고 이름 출력 (엔진 불필요) | `vn.py pose detect 그림.png --size 832x1216` |
 | `pose list` | 저장된 포즈 목록 | `vn.py pose list` |
 | `pose row` | 게임 스프라이트용 포즈 한 줄 저장: 동작 프레임을 가로로(`--base`면 맨 앞에 기준 프레임), 또는 `turnaround`(정면·옆·뒤). `--heads 2~4`는 SD 비율 뼈대 (엔진 불필요) | `vn.py pose row walk --dir right --base` |
-| `px sprite` | 도트 후처리: 한 줄 그림(투명 PNG) → 팔레트 고정·1비트 알파·발 기준 정렬 → 스프라이트 시트 PNG + JSON (엔진 불필요) | `vn.py px sprite 줄.png --cells 7 --height 40 --palette 팔레트.hex --cell 48x56 --out 시트.png` |
-| `px preview` | 확인용 대조 시트 (최근접 확대, 회색·밝은·어두운 배경) | `vn.py px preview a.png b.png --out 대조.png` |
+| `px profile` | 게임 아트 프로필(해상도·PPU·팔레트·캐릭터 규격·하지 말 것) 조회 및 팔레트 내보내기 (엔진 불필요) | `vn.py px profile apostate` |
+| `px turnaround` | 디자인 잠금용 3면(정면·옆·뒤) 기준 그림 생성 + 고정 특징 체크리스트 | `vn.py px turnaround --profile apostate --char pastor` |
+| `px sprite` | 도트 후처리: 한 줄 그림(투명 PNG) → 팔레트 고정·1비트 알파·발 기준 정렬 → Unity 시트 PNG + JSON + 검수 (엔진 불필요) | `vn.py px sprite 줄.png --cells 7 --profile apostate --char pastor --out 시트.png` |
+| `px validate` | 시트·스프라이트 PNG 및 Unity JSON 계약(팔레트·1비트 알파·칸·동작 간 피벗·attach) 검수 (엔진 불필요) | `vn.py px validate out/ --profile apostate --char pastor` |
+| `px recipe` | 부위 조립 캐릭터 레시피 템플릿 생성(`--init`), 문자 지도 덤프(`--dump`), 레시피 실행 (엔진 불필요) | `vn.py px recipe --init choir --profile apostate --out recipe_choir.py` |
+| `px fx` | pixelfx(T7 Node) 이펙트 코드(`.js`) 렌더 → 마스터 팔레트·1비트 알파 시트 + 대조 시트 (엔진 불필요) | `vn.py px fx profiles/apostate_fx --profile apostate --out out/effects` |
+| `px preview` | 확인용 대조 시트 (최근접 확대 + 1배, 회색·밝은·어두운 배경, 엔진 불필요) | `vn.py px preview a.png b.png --profile apostate --out 대조.png` |
+| `px mockup` | 타깃 해상도(예: 640×360) 화면 목업 합성 (+ 3배 확대본, 엔진 불필요) | `vn.py px mockup out/choir --profile apostate --out out/mockup.png` |
+| `px compare` | 버전별(v1·v2·v3) 시트 나란히 비교 (엔진 불필요) | `vn.py px compare v1=a.png:4 v3=b.png:6 --out 비교.png` |
+| `px provenance` | 모델·도구 라이선스 판정 및 `PROVENANCE.md` · `CREDITS.md` 생성 (엔진 불필요) | `vn.py px provenance out/choir` |
 
 캐릭터는 ID(`haru`) 또는 JSON 경로 모두 됩니다. 옵션: `--model <프리셋>`, `--lora 파일명:강도`, `--n`, `--seed`, `--size portrait|landscape|wide|tall|square`, `--fast`, `--no-hands`, `--no-face`(얼굴 보정 생략), `--upscale`, `--neg`, `--raw`, `prompt`의 `--cutout`(배경 제거한 투명 PNG)·`--name`(파일 이름).
 

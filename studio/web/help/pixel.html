@@ -1,30 +1,37 @@
 <section id="pixel">
-<h2>도트 (픽셀 아트) 만들기</h2>
-<p>캐릭터·아이템·배경을 <strong>픽셀 아트 리소스</strong>로 만듭니다. 그림을 보통처럼 그린 뒤 실제 도트 크기로 줄이고 팔레트 색 수를 제한해, 게임에 바로 넣을 수 있는 <strong>실제 픽셀 크기</strong> PNG(예: 64×64)로 저장합니다.</p>
+<h2>도트 (픽셀 아트) 및 풀 도트 게임 리소스</h2>
+<p>도트 탭은 두 가지 모드를 제공합니다: ① <strong>풀 도트 게임 리소스 파이프라인</strong>(게임 아트 프로필·디자인 잠금·부위 조립 레시피·후처리·Unity 시트 검수·pixelfx 이펙트·목업·출처 기록)과 ② <strong>단일 도트 생성</strong>(간편).</p>
+
+<h3>1. 풀 도트 게임 리소스 파이프라인 (웹 화면 &amp; CLI <code>vn.py px</code>)</h3>
+<p>배교자(APOSTATE) 제작에서 검증된 규칙을 바탕으로, <strong>게임 프로필(<code>profiles/apostate.json</code>)</strong>을 선택해 일관된 규격의 캐릭터 시트·소품·이펙트·목업을 만들고 검수합니다. 자세한 원리와 실패 사례는 <code>docs/GAME_RESOURCES.md</code>에 정리되어 있습니다.</p>
 <ol>
-  <li><strong>대상 종류</strong>: 캐릭터(전신, 세로) / 아이템·오브젝트(정사각) / 배경·장면(가로, 불투명). 종류에 맞는 태그와 생성 크기가 자동으로 정해집니다.</li>
-  <li><strong>만들 대상</strong>을 태그로 적습니다. 예: <code>red potion, glass bottle, cork</code>, <code>1girl, mage, purple robe, staff</code>, <code>forest path, night, fireflies</code></li>
-  <li><strong>도트 크기</strong>: 투명 배경(캐릭터·아이템)이면 그림에서 <strong>대상 테두리에 맞춰 잘라 낸 뒤 긴 변</strong>의 픽셀 수(예: 96이면 서 있는 캐릭터의 키가 96픽셀), 배경·장면이면 결과 가로 픽셀 수입니다. 대상이 그림 속에서 작게 그려져도 결과 크기가 일정하고 빈 여백에 픽셀을 낭비하지 않습니다. 아이템 32~64, 캐릭터 64~128, 배경 128~256이 무난합니다.</li>
-  <li><strong>색 수</strong>: 8~16색은 레트로(8·16비트), 32~64색은 현대 도트 느낌. <strong>디더링</strong>은 그라데이션을 점 무늬로 표현합니다(없음이 가장 깔끔).</li>
-  <li><strong>투명 배경</strong>: 배경을 지우고 알파를 1비트(완전 투명/불투명)로 잘라 가장자리 반투명 픽셀이 생기지 않게 합니다.</li>
+  <li><strong>게임 프로필 고르기</strong>: 기준 해상도(예: <code>640×360</code>), PPU(<code>32</code>), 32색 마스터 팔레트, 빛 방향(왼쪽 위 1/3만 밝음), 1비트 알파, 역할별 1px 테두리 규칙, 캐릭터별 칸 크기·발 피벗·부착점, "하지 말 것" 14가지를 자동으로 불러옵니다.</li>
+  <li><strong>1단계 — 디자인 잠금 &amp; 부위 조립 레시피</strong>:
+    <ul>
+      <li><strong>디자인 잠금 3면 기준도 생성 (AI)</strong>: 정면·옆·뒤 3칸 포즈에 <code>wai</code> + <code>SakuLike_ILXL</code> 도트 LoRA + Apache-2.0 <code>xinsir</code> OpenPose ControlNet(강도 1.2)으로 기준 디자인을 뽑습니다. 비상업 모델(<code>NoobAI</code>, <code>noob_openpose</code>)은 자동으로 차단됩니다.</li>
+      <li><strong>부위 조립 레시피 생성·실행 (코드, 엔진 불필요)</strong>: 36~64px 작은 캐릭터의 동작 줄을 AI로 통째로 그리면 프레임마다 같은 자세가 나오거나 옷자락이 자글거립니다(3회 실측 실패). 대신 기준 디자인을 보고 머리·몸통은 문자 지도로, 팔다리·자락은 코드로 움직여 조립하는 레시피(<code>vn.py px recipe</code>)를 쓰면 프레임 사이에 색과 크기가 흔들리지 않습니다.</li>
+    </ul>
+  </li>
+  <li><strong>2단계 — 스프라이트 후처리 · Unity 시트 내보내기 (<code>px sprite</code>)</strong>: 투명 PNG를 비정수 축소에 강한 <strong>PixelOE(contrast)</strong>(또는 정확한 1/8 축소용 면적 평균 <code>box</code>)로 줄이고, 마스터 팔레트(Oklab 최근접)·1비트 알파·1px 테두리·발 바닥선과 머리 중심 정렬을 거쳐 시트 <code>.png</code> + Unity <code>.json</code> + 1배/3배 대조 시트(회색·밝은·어두운 배경)로 내보냅니다.</li>
+  <li><strong>3단계 — 규칙 및 Unity 계약 검수 (<code>px validate</code>)</strong>: 팔레트 밖의 색, 반투명 픽셀, 테두리 위반, 잘못된 칸 크기, <strong>같은 캐릭터의 동작 사이에 움직인 피벗</strong>, 그리고 Unity <code>PixelArtImporter.cs</code> 계약(<code>meta.attach</code>에는 좌표만 허용하고 조각 정보는 <code>meta.pieces</code>로 분리)을 검사합니다.</li>
+  <li><strong>4단계 — 이펙트 렌더 (<code>pixelfx</code>) · 목업 · 출처 문서</strong>:
+    <ul>
+      <li><strong>이펙트 렌더</strong>: T7의 Node와 <code>pixelfx</code>(MIT, 크레딧 필수, 저장소의 "Patch Pixel" 글꼴은 MIT 제외이므로 사용 금지)로 <code>profiles/&lt;게임&gt;_fx/*.js</code>를 렌더해 마스터 팔레트와 1비트 알파 시트로 변환합니다. 밝은 바닥과 어두운 바닥에서 모두 잘 보이는지 대조 시트로 최소 3번 확인하세요.</li>
+      <li><strong>타깃 해상도 목업 &amp; 출처 기록</strong>: <code>640×360</code>(및 3배 <code>1920×1080</code>) 목업 합성기와 <code>PROVENANCE.md</code> · <code>CREDITS.md</code> 자동 생성기를 바로 실행할 수 있습니다.</li>
+    </ul>
+  </li>
 </ol>
+
+<h3>2. 아직 사람(PD)이나 AI 에이전트가 필요한 일</h3>
 <ul>
-  <li>도트로 줄이면 세부가 사라지므로 하이레즈·얼굴/손 보정 없이 1차 생성만 합니다(1장 약 2분).</li>
-  <li>결과 파일: <code>output/pixel/이름_96px_seed시드_00001_.png</code>(투명) / <code>이름_가로x세로_seed…</code>(배경). 갤러리·라이트박스는 픽셀이 흐려지지 않게 확대해서 보여 줍니다. 게임 엔진에서도 <strong>최근접(Nearest/Point) 필터</strong>로 확대하세요.</li>
-  <li>유리·물처럼 투명한 물체는 배경 제거 때 안쪽에 흰 바탕이 남을 수 있습니다.</li>
-  <li>도트 전용 LoRA(Illustrious/SDXL용 pixel art LoRA)를 프리셋이나 생성 탭에서 붙이면 원본 그림이 더 도트답게 나와 결과가 좋아집니다. <code>SakuLike_ILXL.safetensors</code>(Civitai 1788100)는 8배 크기 도트로 그립니다.</li>
+  <li><strong>새 게임의 프로필 첫 설계와 인상의 최종 판정 (PD)</strong>: 해상도·PPU·팔레트·느와르/캐주얼 톤 결정, 그리고 작은 크기(5~9px 얼굴·가면)에서 눈구멍이 무섭게 읽히는지 이모티콘(<code>-_-</code>, <code>T_T</code>)으로 읽히는지 눈으로 판정하는 일.</li>
+  <li><strong>새 캐릭터의 고유 문자 지도(char-map) 및 새 이펙트 <code>.js</code> 코드 작성 (사람 또는 AI 에이전트)</strong>: <code>px recipe --init</code>이 파이썬 골격을 만들어 주지만, 캐릭터 고유의 세밀한 부위 모양과 새로운 이펙트 드로잉 코드는 기준 그림을 보며 직접 찍거나 에이전트에게 맡겨야 합니다.</li>
+  <li><strong>Unity 에디터 임포트 및 실제 플레이 감각 확인 (PD)</strong>: 내보낸 PNG+JSON을 Unity에서 임포트해 조준 회전·충돌·이동 속도 감각을 확인하는 일.</li>
 </ul>
-<h3>풀 도트 게임용 캐릭터 시트 (터미널)</h3>
-<p>탑다운 게임에 넣을 작은 캐릭터(예: 키 40픽셀)의 걷기·공격 시트는 터미널 명령 세 개로 만듭니다. 그림은 도트 LoRA로 <strong>크게</strong> 그리고, 후처리가 게임 속 픽셀 크기로 줄입니다(처음부터 작게 그리면 뭉개집니다).</p>
+
+<h3>3. 단일 도트 만들기 (간편 모드)</h3>
 <ol>
-  <li><code>python3 vn.py pose row walk --dir right --base</code> — 포즈 한 줄(기준 프레임 1칸 + 걷기 6프레임)을 포즈 라이브러리에 저장합니다. <code>pose row turnaround</code>는 정면·옆·뒤 3칸(기준 디자인용). <code>--heads 2.2</code>를 붙이면 SD(2~4등신) 뼈대가 됩니다.</li>
-  <li><code>python3 vn.py prompt "캐릭터 태그…" --pose poses/pose_….png --lora SakuLike_ILXL.safetensors:1.0 --fast --no-hands --no-face --cutout</code> — 그 포즈로 한 줄을 한 장에 그리고 배경을 지웁니다(생성 탭에서 같은 포즈·LoRA로 그려도 되지만 배경 제거는 터미널의 <code>--cutout</code>만 됩니다).</li>
-  <li><code>python3 vn.py px sprite 줄그림.png --cells 7 --drop-base --height 40 --palette 팔레트.hex --outline 0d0b0a --cell 48x56 --out 시트.png</code> — 실제 픽셀 크기로 줄이고(PixelOE), 팔레트 파일의 색만 쓰고, 알파를 1비트로 자르고, 발 바닥선과 머리 중심으로 칸에 정렬해 시트 PNG + JSON(프레임 위치·시간·피벗) + 확인용 그림을 저장합니다.</li>
+  <li><strong>대상 종류</strong>: 캐릭터(전신, 세로) / 아이템·오브젝트(정사각) / 배경·장면(가로, 불투명).</li>
+  <li><strong>도트 크기 · 색 수 · 투명 배경</strong>: 대상 테두리에 맞춰 잘라 낸 뒤 긴 변 픽셀 수(투명) 또는 가로 픽셀 수(배경)로 줄이고 알파를 1비트로 자릅니다.</li>
 </ol>
-<ul>
-  <li><strong>기준 프레임</strong>: 모든 줄의 첫 칸을 같은 서 있는 자세로 그려 두면 그 칸의 키를 기준으로 줄 전체 배율이 정해져 줄마다 캐릭터 크기가 달라지지 않습니다. 출력되는 "칸별 키"가 기준과 많이 다른 프레임은 다시 그리세요.</li>
-  <li><strong>팔레트 하나</strong>: 캐릭터의 모든 프레임에 같은 팔레트 파일을 쓰세요. 프레임마다 따로 색을 줄이면 옷 색이 깜빡입니다. 게임 전체에 팔레트 하나를 두는 것이 가장 좋습니다.</li>
-  <li><strong>게임 엔진</strong>: 필터는 Point(최근접), 압축 없음, 모든 그림에 같은 Pixels Per Unit, 피벗은 JSON의 값(발 위치), 화면 전체를 정수 배로 확대하세요.</li>
-  <li>PixelOE는 한 번 받아 둡니다: <code>git clone https://github.com/KohakuBlueleaf/PixelOE envs/src/PixelOE</code>. 자세한 설명과 실측은 README의 "풀 도트 게임용 캐릭터"를 보세요.</li>
-</ul>
 </section>

@@ -48,6 +48,7 @@ from studio.common import (  # noqa: E402
 from studio.downloads import DownloadManager  # noqa: E402
 from studio.events import EventHub, encode_event  # noqa: E402
 from studio.gallery import Gallery, file_path_for  # noqa: E402
+from studio.game_pixel import GamePixel  # noqa: E402
 from studio.jobs import JobManager  # noqa: E402
 from studio.library import Library  # noqa: E402
 from studio.motion import Motion  # noqa: E402
@@ -109,6 +110,7 @@ class Studio:
         self.tagging = Tagging()
         self.poses = Poses()
         self.motion = Motion(self.hub, self.comfy, self.jobs)
+        self.game_pixel = GamePixel(self.jobs)
         self.remote = remote.Remote(port, app_session)
         self.secret = Secret(self.jobs, self.gallery, self.comfy, on_change=self.poke)
         self.comfy.on_change = self.poke
@@ -697,6 +699,34 @@ def setup_routes(app, s: Studio):
     r.add_post("/api/motion/clips/{name}/export", motion_export)
     r.add_get("/api/motion/clips/{name}/bundle", motion_bundle)
     r.add_delete("/api/motion/clips/{name}", motion_delete)
+
+    # ---------------------------------------------------------------- 풀 도트 게임 리소스 워크플로
+    async def game_overview(request):
+        return json_response(await s.game_pixel.overview(request.query.get("profile") or "apostate"))
+
+    async def game_turnaround(request):
+        res = await s.game_pixel.turnaround(await read_json(request))
+        s.poke()
+        return json_response(res)
+
+    async def game_sprite(request):
+        return json_response(await s.game_pixel.postprocess_sprite(await read_json(request)))
+
+    async def game_validate(request):
+        return json_response(await s.game_pixel.validate(await read_json(request, optional=True)))
+
+    async def game_fx(request):
+        return json_response(await s.game_pixel.render_fx(await read_json(request, optional=True)))
+
+    async def game_action(request):
+        return json_response(await s.game_pixel.action(await read_json(request)))
+
+    r.add_get("/api/game/overview", game_overview)
+    r.add_post("/api/game/turnaround", game_turnaround)
+    r.add_post("/api/game/sprite", game_sprite)
+    r.add_post("/api/game/validate", game_validate)
+    r.add_post("/api/game/fx", game_fx)
+    r.add_post("/api/game/action", game_action)
 
     # ---------------------------------------------------------------- SSE
     async def events(request):
