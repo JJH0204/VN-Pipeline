@@ -1,0 +1,304 @@
+{
+  "id": "apostate",
+  "name": "배교자 APOSTATE",
+  "tone": "느와르, 매우 진지한 분위기 (마른 5~6등신)",
+  "commercial": true,
+  "resolution": [640, 360],
+  "ppu": 32,
+  "camera_ortho_size": 5.625,
+  "visible_units": [20, 11.25],
+  "view": "3/4 top-down",
+  "facings": ["down", "right", "up"],
+  "mirror_left": true,
+  "mirror_shadow": false,
+  "alpha": "1bit",
+  "shadow_alpha": 0.4,
+  "light": {
+    "direction": "top-left",
+    "lit_fraction": 0.333,
+    "mid_steps": 1,
+    "rule": "빛은 왼쪽 위 한 곳, 딱딱한 빛. 왼쪽 1/3만 밝고 나머지는 그늘이며 중간 단계는 한 칸만 둔다(부드러운 그러데이션·디더링 금지)."
+  },
+  "outline": {
+    "width": 1,
+    "default": "08080a",
+    "by_role": {
+      "protagonist": "08080a",
+      "heaven": "3e3018",
+      "architecture": "363940",
+      "floor": null
+    },
+    "rule": "실루엣 바깥 1px. 목사는 먹빛(08080a), 천국의 것(천사)은 부위마다 어두운 금빛(3e3018)을 따로 둘러 겹치고, 건축물은 재색(363940), 바닥 타일은 테두리 없음."
+  },
+  "backgrounds": {
+    "grey": [128, 128, 128],
+    "light": [204, 208, 209],
+    "dark": [20, 21, 26]
+  },
+  "palette_file": "profiles/apostate.hex",
+  "palette": [
+    {"hex": "08080a", "name": "ink", "group": "ash"},
+    {"hex": "14151a", "name": "ash1", "group": "ash"},
+    {"hex": "22242b", "name": "ash2", "group": "ash"},
+    {"hex": "363940", "name": "ash3", "group": "ash"},
+    {"hex": "4f535a", "name": "ash4", "group": "ash"},
+    {"hex": "6d7178", "name": "ash5", "group": "ash"},
+    {"hex": "8d9299", "name": "marble-shadow", "group": "marble"},
+    {"hex": "b0b5b9", "name": "marble-mid", "group": "marble"},
+    {"hex": "ccd0d1", "name": "ivory", "group": "marble"},
+    {"hex": "e6e9e8", "name": "paper", "group": "marble"},
+    {"hex": "ffffff", "name": "white", "group": "marble"},
+    {"hex": "3e3018", "name": "gold1", "group": "gold"},
+    {"hex": "6b5a2c", "name": "gold2", "group": "gold"},
+    {"hex": "9c8848", "name": "gold", "group": "gold"},
+    {"hex": "c4b274", "name": "gold4", "group": "gold"},
+    {"hex": "e6dcae", "name": "gold5", "group": "gold"},
+    {"hex": "4a1608", "name": "ember1", "group": "ember"},
+    {"hex": "9a3610", "name": "ember2", "group": "ember"},
+    {"hex": "e86618", "name": "ember", "group": "ember"},
+    {"hex": "f29a44", "name": "ember4", "group": "ember"},
+    {"hex": "f8d488", "name": "ember5", "group": "ember"},
+    {"hex": "2a080a", "name": "blood1", "group": "blood"},
+    {"hex": "5e1216", "name": "blood", "group": "blood"},
+    {"hex": "a81c20", "name": "red", "group": "blood"},
+    {"hex": "18294a", "name": "blue1", "group": "blue"},
+    {"hex": "38588a", "name": "blue", "group": "blue"},
+    {"hex": "869fb8", "name": "blue3", "group": "blue"},
+    {"hex": "30244c", "name": "purple1", "group": "purple"},
+    {"hex": "645488", "name": "purple", "group": "purple"},
+    {"hex": "5e4a44", "name": "skin1", "group": "skin"},
+    {"hex": "98796a", "name": "skin2", "group": "skin"},
+    {"hex": "c4a492", "name": "skin3", "group": "skin"}
+  ],
+  "ramps": {
+    "EMBER": ["#4a1608", "#9a3610", "#e86618", "#f29a44", "#f8d488", "#ffffff"],
+    "BLOOD": ["#2a080a", "#5e1216", "#a81c20", "#e6e9e8", "#ffffff"],
+    "GOLD": ["#3e3018", "#6b5a2c", "#9c8848", "#c4b274", "#e6dcae", "#ffffff"],
+    "SMOKE": ["#363940", "#4f535a", "#6d7178", "#8d9299", "#b0b5b9"]
+  },
+  "generation": {
+    "preset": "wai",
+    "ckpt": "waiIllustriousSDXL_v170.safetensors",
+    "lora": {"name": "SakuLike_ILXL.safetensors", "weight": 1.0},
+    "pose_model": "controlnet-openpose-sdxl-1.0.safetensors",
+    "pose_strength": 1.2,
+    "heads": null,
+    "turnaround_cell": 384,
+    "negative_tags": "chibi, cute, sd, smile, blush, big eyes, round face, round eyes, sparkle, heart, cartoon, comic, dithering, text, shadow"
+  },
+  "do_not": [
+    {"dont": "머리가 몸보다 넓은 비율, 3등신 이하 (SD)", "instead": "마스코트로 읽힘. 머리 9px에 키 49px(5.2등신)을 지킨다"},
+    {"dont": "크고 둥근 머리카락, 뻗친 곱슬 뭉치", "instead": "짧고 납작한 검은 머리, 이마가 드러남"},
+    {"dont": "눈의 흰자·눈동자·눈썹·볼터치·웃는 입", "instead": "만화 얼굴로 읽힘. 눈은 눈두덩 그늘 한 줄(skin1), 입은 그리지 않음"},
+    {"dont": "둥근 얼굴, 둥근 가면, 둥근 두건", "instead": "순하게 읽힘. 턱은 좁아지고 가면·두건은 아래위가 뾰족한 첨두 아치"},
+    {"dont": "가면의 짧은 눈·세로 눈·눈 밑 줄", "instead": "이모티콘(:|, -_-, T_T)으로 읽힘. 가장자리까지 트인 가는 가로 눈구멍만"},
+    {"dont": "통통 튀는 움직임, 찌그러졌다 늘어나는 변형", "instead": "몸의 오르내림은 ±1px, 죽음은 굳은 채 쓰러짐"},
+    {"dont": "대기 중 몸·날개·후광이 따로 흔들림", "instead": "살아 있는 인형처럼 보임. 천사는 통째로 1px만 오르내림"},
+    {"dont": "후광의 가시, 왕관 모양", "instead": "작은 크기에서 왕관으로 읽힘. 가늘고 단단한 고리 하나"},
+    {"dont": "물방울·점무늬(깃털, 대리석 얼룩)", "instead": "장난감·젖소 무늬로 읽힘. 깃은 세로 줄, 바닥은 가는 결 두 줄"},
+    {"dont": "통통한 기둥, 고르게 밝은 면", "instead": "가는 몸통, 오른쪽 2/3는 깊은 그늘"},
+    {"dont": "밝은 빨강 문, 밝은 노랑 금", "instead": "사탕 색으로 읽힘. 검붉은 문, 채도를 낮춘 어두운 금"},
+    {"dont": "점선 궤적, 별 모양 반짝임, 숨 쉬는 광선, 충격 고리 장식", "instead": "휘두른 자국은 실선, 천사 탄환은 단단한 구슬(꽁초 폭발 고리만 폭발 반경 표시용으로 유지)"},
+    {"dont": "흩어지는 낱알 연기, 낙서 같은 실선 연기", "instead": "음영이 있는 덩어리가 이어져 피어오름(밝은 바닥·어두운 바닥 모두에서 보이게)"},
+    {"dont": "디더링, 반투명 픽셀, 팔레트 밖의 색", "instead": "흐릿함. 검증기(vn.py px validate)가 실패 처리함"}
+  ],
+  "characters": {
+    "pastor": {
+      "name": "목사 (주인공)",
+      "role": "protagonist",
+      "height": 49,
+      "head_px": 9,
+      "heads": 5.2,
+      "cell": [64, 64],
+      "pivot": [32, 56],
+      "outline": "08080a",
+      "hover": 0,
+      "radius_units": 0.4,
+      "speed_units": 6.5,
+      "stride_px": 12.5,
+      "prompt": "1boy, solo, mature male, middle-aged man, priest, gaunt, sunken cheeks, thin face, sharp jaw, short black hair, stubble, dark circles under eyes, shaded face, frown, closed mouth, expressionless, grim, black cassock, white clerical collar, small gold cross necklace, long ash grey trench coat, open coat, black trousers, black shoes, film noir, hard shadow, muted colors",
+      "negative": "gun, weapon, cigarette, hat, shadow, text, chibi, cute, smile, blush, big eyes, round face, young, messy hair, long hair, curly hair",
+      "design_lock": {
+        "turnaround": "reference/pastor_turnaround.png",
+        "mood": "reference/pastor_noir_mood.png",
+        "seed": 2001,
+        "must_keep": [
+          "흰 성직자 칼라 (3px)",
+          "앞을 연 긴 재색 코트 (달릴 때 다리 전체가 드러나야 함)",
+          "검은 성직자복과 검은 바지 (몸 가운데가 먹색 한 덩어리로 이어짐)",
+          "가슴의 작은 금 십자가 (3×4)",
+          "짧고 납작한 검은 머리, 수염 자국, 그늘진 눈(skin1 한 줄), 마른 얼굴",
+          "리볼버 (별도 스프라이트 12×9, 손잡이 피벗 2,6)",
+          "담뱃불 (별도 스프라이트 2프레임, 피벗 0,2)"
+        ],
+        "dropped": [
+          "코트 등의 큰 금 십자가 (무대 의상처럼 보임)",
+          "분위기 참고 그림의 긴 머리"
+        ]
+      },
+      "attach": {
+        "down": {"hand": [26, 33], "mouth": [33, 15]},
+        "right": {"hand": [36, 34], "mouth": [36, 15]},
+        "up": {"hand": [38, 33], "mouth": null}
+      },
+      "pieces": {
+        "revolver": {"sprite": "revolver", "at": "hand", "pivot": [2, 6], "muzzleFromGrip": [9, 3], "behindOnUp": true},
+        "ember": {"sprite": "cigarette_ember", "at": "mouth", "pivot": [0, 2]}
+      },
+      "actions": {
+        "idle": {"frames": 2, "ms": 480, "loop": true, "dirs": ["down", "right", "up"]},
+        "run": {"frames": 6, "ms": 60, "loop": true, "dirs": ["down", "right", "up"]},
+        "death": {"frames": 6, "ms": [90, 130, 260, 130, 160, 900], "loop": false, "dirs": ["down"]}
+      }
+    },
+    "guardian": {
+      "name": "수호천사",
+      "role": "heaven",
+      "height": 68,
+      "heads": 5.5,
+      "cell": [96, 96],
+      "pivot": [48, 86],
+      "outline": "3e3018",
+      "hover": 4,
+      "radius_units": 0.55,
+      "prompt": "solo, angel, statue, tall, androgynous, white porcelain mask, narrow elongated mask, blank mask, featureless mask, two thin horizontal eye slits, no mouth, no nose, covered face, white hooded robe, hood up, long straight robe, vertical folds, gold trim, thin golden halo, large white feathered wings, folded wings, holding golden flanged mace, floating, eerie, ominous, cold, hard shadow",
+      "negative": "shield, face, eyes, mouth, nose, cute, chibi, round eyes, big eyes, skull, pupils, blush, hair, shadow, text, multiple girls, legs, feet",
+      "design_lock": {
+        "turnaround": "reference/guardian_turnaround.png",
+        "mood": "reference/guardian_noir_mood.png",
+        "seed": 3001,
+        "must_keep": [
+          "뾰족한 첨두 아치 두건 달린 기둥처럼 곧은 흰 긴 옷, 금 띠와 밑단",
+          "두건 속 어둠에 뜬 좁고 긴 흰 가면: 가장자리까지 트인 가는 가로 눈구멍 둘뿐, 코·입·무늬 없음",
+          "가시 없는 가는 금 고리 후광 (가시는 왕관처럼 읽혀 제외)",
+          "칼날처럼 접은 세로 깃털 날개 (공격 예비 때 활짝 펼침)",
+          "금 플랜지 철퇴 (대기 때 머리를 아래로, 직각 회전만)",
+          "파란 십자가 방패 3면 (별도 스프라이트 shield_front/side/back)",
+          "발이 없고 바닥에서 4px 떠 있음, 부위마다 금빛 테두리(3e3018)를 따로 둘러 겹침"
+        ],
+        "dropped": [
+          "후광의 가시 (왕관처럼 읽힘)",
+          "빛으로 흩어지는 죽음 연출 (석상처럼 굳은 채 쓰러짐으로 변경)"
+        ]
+      },
+      "attach": {
+        "down": {"shield": [39, 55]},
+        "right": {"shield": [55, 54]},
+        "up": {"shield": [57, 55]}
+      },
+      "pieces": {
+        "shield": {
+          "sprite": {"down": "shield_front", "right": "shield_side", "up": "shield_back"},
+          "at": "shield",
+          "behindOnUp": true
+        }
+      },
+      "actions": {
+        "hover": {"frames": 4, "ms": 200, "loop": true, "dirs": ["down", "right", "up"]},
+        "windup": {"frames": 3, "ms": [120, 180, 200], "loop": false, "dirs": ["down", "right", "up"], "rule": "Rules.GuardianWindup = 0.5초 (120+180+200ms)"},
+        "attack": {"frames": 3, "ms": [50, 160, 220], "loop": false, "dirs": ["down", "right", "up"]},
+        "death": {"frames": 6, "ms": [120, 140, 120, 120, 160, 800], "loop": false, "dirs": ["down"]}
+      }
+    },
+    "choir": {
+      "name": "성가대 (가안)",
+      "role": "heaven",
+      "height": 56,
+      "heads": 5.2,
+      "cell": [80, 80],
+      "pivot": [40, 72],
+      "outline": "3e3018",
+      "hover": 2,
+      "radius_units": 0.5,
+      "prompt": "solo, angel choir, tall, faceless white porcelain mask, white choir robe, gold trim, thin golden halo, small folded wings, floating, eerie, cold, hard shadow",
+      "negative": "cute, chibi, smile, eyes, mouth, nose, blush, shadow, text",
+      "design_lock": {
+        "must_keep": ["흰 성가대 장삼과 금 단", "눈·입 없는 창백한 가면", "가는 금 후광, 2px 부유"]
+      },
+      "attach": {},
+      "pieces": {},
+      "actions": {
+        "hover": {"frames": 4, "ms": 200, "loop": true, "dirs": ["down", "right", "up"]},
+        "death": {"frames": 6, "ms": [120, 140, 120, 120, 160, 800], "loop": false, "dirs": ["down"]}
+      }
+    },
+    "judge": {
+      "name": "심판관 (가안)",
+      "role": "heaven",
+      "height": 66,
+      "heads": 5.5,
+      "cell": [96, 96],
+      "pivot": [48, 86],
+      "outline": "3e3018",
+      "hover": 4,
+      "radius_units": 0.5,
+      "prompt": "solo, angel inquisitor, tall, narrow white mask, long white and gold coat, high collar, thin golden halo, folded wings, floating, cold, film noir",
+      "negative": "rifle, weapon, cute, chibi, smile, eyes, mouth, shadow, text",
+      "design_lock": {
+        "must_keep": ["긴 흰·금 심판관 예복", "좁은 가면", "저격총은 별도 회전 스프라이트로 분리", "4px 부유"]
+      },
+      "attach": {
+        "down": {"rifle": [42, 54]},
+        "right": {"rifle": [54, 54]},
+        "up": {"rifle": [54, 54]}
+      },
+      "pieces": {},
+      "actions": {
+        "hover": {"frames": 4, "ms": 200, "loop": true, "dirs": ["down", "right", "up"]},
+        "death": {"frames": 6, "ms": [120, 140, 120, 120, 160, 800], "loop": false, "dirs": ["down"]}
+      }
+    },
+    "seraphim": {
+      "name": "세라핌 (가안)",
+      "role": "heaven",
+      "height": 76,
+      "heads": 5.8,
+      "cell": [128, 112],
+      "pivot": [64, 100],
+      "outline": "3e3018",
+      "hover": 4,
+      "radius_units": 0.6,
+      "prompt": "solo, seraph, six wings, tall statue-like angel, blank narrow white mask, white and gold vestments, golden halo, floating, ominous, cold, hard shadow",
+      "negative": "cute, chibi, smile, eyes, mouth, blush, shadow, text",
+      "design_lock": {
+        "must_keep": ["6장의 칼날형 날개", "키 76px + 4px 부유", "얼굴 없는 좁은 가면"]
+      },
+      "attach": {},
+      "pieces": {},
+      "actions": {
+        "hover": {"frames": 4, "ms": 200, "loop": true, "dirs": ["down", "right", "up"]},
+        "death": {"frames": 6, "ms": [120, 140, 120, 120, 160, 800], "loop": false, "dirs": ["down"]}
+      }
+    },
+    "ostia": {
+      "name": "문의 신 오스티아 (가안)",
+      "role": "heaven",
+      "height": 128,
+      "heads": 6.0,
+      "cell": [192, 192],
+      "pivot": [96, 168],
+      "outline": "3e3018",
+      "hover": 0,
+      "radius_units": 1.6,
+      "prompt": "solo, monolithic deity of the gate, towering cathedral statue, white marble and dark gold, blank porcelain visage, massive architectural wings, ominous, hard shadow",
+      "negative": "cute, chibi, smile, eyes, mouth, shadow, text",
+      "design_lock": {
+        "must_keep": ["키 128px (4유닛, 화면 높이의 1/3)", "충돌 반지름 1.6유닛", "건축물처럼 거대하고 단단한 대리석·금 실루엣"]
+      },
+      "attach": {},
+      "pieces": {},
+      "actions": {
+        "idle": {"frames": 4, "ms": 240, "loop": true, "dirs": ["down"]}
+      }
+    }
+  },
+  "effects": {
+    "muzzle_flash": {"frames": 6, "ms": 33, "loop": false, "note": "총구 화염 + 작은 총 연기"},
+    "bullet": {"frames": 6, "ms": 33, "loop": true, "size": [32, 12], "pivot": [26, 6], "note": "주인공 탄환 (불씨 꼬리)"},
+    "holy_orb": {"frames": 18, "ms": 33, "loop": true, "note": "천사 탄환 (광선 장식 없는 단단한 금 구슬)"},
+    "hit_spark": {"frames": 8, "ms": 33, "loop": false, "note": "명중 불꽃"},
+    "execution_burst": {"frames": 18, "ms": 33, "loop": false, "note": "처형 (충격 고리 없이 총알 방향으로 좁게 튀는 검붉은 피)"},
+    "butt_explosion": {"frames": 28, "ms": 33, "loop": false, "radius_units": 3.0, "radius_px": 96, "ring_sec": 0.3, "note": "꽁초 폭발: 충격 고리가 ButtRadius 3유닛(96px)까지 0.3초에 퍼지고 검은 연기가 오래 남음"},
+    "smoke_wisp": {"frames": 24, "ms": 67, "loop": true, "size": [24, 40], "pivot": [12, 38], "note": "담배 연기: 가는 실 위로 음영 있는 덩어리가 한 줄기로 피어오름"}
+  }
+}
