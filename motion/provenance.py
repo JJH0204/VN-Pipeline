@@ -17,7 +17,8 @@ def hand_grade(Z):
     """SAM 3D Body drops its hand-crop refinement when a hand box is 64 px or less, so the share of frames over 64 px
     (the lower of the two hands) is an upper bound on frames with refined hands. A >= 90%, B >= 50%, C below."""
     box = {k: np.stack([z[k] for z in Z]).reshape(len(Z), -1) for k in ("lhand_bbox", "rhand_bbox", "bbox")}
-    side = {k: np.minimum(b[:, 2] - b[:, 0], b[:, 3] - b[:, 1]) for k, b in box.items()}  # shorter box side, px
+    # a hand the model found no box for comes back as NaN: it counts as not over 64 px
+    side = {k: np.nan_to_num(np.minimum(b[:, 2] - b[:, 0], b[:, 3] - b[:, 1])) for k, b in box.items()}  # shorter side, px
     ol, orr = float((side["lhand_bbox"] > 64).mean()), float((side["rhand_bbox"] > 64).mean())
     return {"grade": "A" if min(ol, orr) >= 0.9 else "B" if min(ol, orr) >= 0.5 else "C",
             "over64_left": round(ol, 3), "over64_right": round(orr, 3),

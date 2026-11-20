@@ -101,7 +101,8 @@ def smooth(D, root, sigma):
 
 
 def _contacts(W, hip):
-    """Height of the 4 foot contact points (heel = MHR subtalar on the Foot bone, ball = ToeBase) on the exported skeleton."""
+    """The 4 foot contact points (left heel, left ball, right heel, right ball; heel = MHR subtalar on the Foot bone,
+    ball = ToeBase) on the exported skeleton, (T, 4, 3)."""
     P0, _, R, pos, _ = rest()
     X = np.zeros((len(W), len(BONES), 3))
     for k in range(len(BONES)):
@@ -111,7 +112,31 @@ def _contacts(W, hip):
     for S, leg in (("Left", 2), ("Right", 18)):
         f = NAMES.index(f"{S}Foot")
         out += [X[:, f] + W[:, f] @ (R[f] @ (P0[leg + 4] - P0[leg + 2])), X[:, NAMES.index(f"{S}ToeBase")]]
-    return np.stack(out, 1)[..., 1]
+    return np.stack(out, 1)
+
+
+def flat_feet(W, hip, fps):
+    """A dancer in heels stands on the balls of her feet; a character in flat shoes should not. Per foot: the toe-down
+    pitch (heel above ball, beyond the T-pose) on frames where the foot carries weight (its ball is the lowest point and
+    nearly still); every frame's foot turns up by that much about the ankle. ToeBase keeps its world rotation, so the
+    toes stay on the floor; the floor fit in convert() then lowers the body by the heel height. -> W, degrees per foot."""
+    C, C0 = _contacts(W, hip), _contacts(np.repeat(np.eye(3)[None, None], len(BONES), 1), [[0, rest()[0][1, 1], 0]])
+
+    def pitch(c, i):  # toe-down angle of the heel -> ball line
+        v = c[:, 2 * i + 1] - c[:, 2 * i]
+        return np.arctan2(-v[:, 1], np.linalg.norm(v[:, [0, 2]], axis=1)), v * [1, 0, 1]
+
+    W, low, out = W.copy(), C[..., 1].min(1), []
+    for i, S in enumerate(("Left", "Right")):
+        (p, fwd), ball = pitch(C, i), C[:, 2 * i + 1]
+        p = p - pitch(C0, i)[0]
+        on = (ball[:, 1] - low < 0.03) & (np.linalg.norm(np.gradient(ball, axis=0), axis=1) * fps < 0.4)
+        a = float(np.median(p[on])) if on.any() else 0.0
+        axis = np.cross(fwd, [0, 1, 0])  # the foot's lateral axis: turning by +a about it lifts the toes
+        f = NAMES.index(f"{S}Foot")
+        W[:, f] = Rotation.from_rotvec(axis / np.linalg.norm(axis, axis=1, keepdims=True) * a).as_matrix() @ W[:, f]
+        out.append(round(np.degrees(a), 1))
+    return W, out
 
 
 def load_frames(frames):
@@ -126,9 +151,10 @@ def load_frames(frames):
     return Z
 
 
-def convert(frames, out, fps, smooth_preset="light", in_place=False):
+def convert(frames, out, fps, smooth_preset="light", in_place=False, heels=False):
     """npz frames -> BVH. Root: hips position from the camera translation (x, z relative to the first frame, y
-    absolute), so travel is real only with a fixed camera; in_place drops horizontal travel."""
+    absolute), so travel is real only with a fixed camera; in_place drops horizontal travel; heels flattens the feet
+    of a dancer in high heels (flat_feet)."""
     P0, G0, R, pos, ends = rest()
     Z = load_frames(frames)
     P, G = mhr(*(np.stack([z[k] for z in Z]) for k in ("shape_params", "mhr_model_params", "expr_params")))
@@ -139,10 +165,13 @@ def convert(frames, out, fps, smooth_preset="light", in_place=False):
         root[:, [0, 2]] = 0
     D, root = smooth(D, root, SMOOTH[smooth_preset])
     W = D[:, [b[3] for b in BONES]] @ np.swapaxes(R, -1, -2)[None]  # target world rotation per bone
+    if heels:
+        W, deg = flat_feet(W, root, fps)
+        print(f"힐 보정: 발끝 내림 왼발 {deg[0]}° 오른발 {deg[1]}°를 폈다", flush=True)
     # Floor, measured on the exported skeleton (SAM's leg lengths change from frame to frame): how far the lowest
     # contact point sits above its T-pose height; the floor is the 1 s running minimum of that, smoothed. Feet touch
     # it, short hops stay in the air, slow drift (camera errors) goes away.
-    c = (_contacts(W, root) - _contacts(np.repeat(np.eye(3)[None, None], len(BONES), 1), [0, P0[1, 1], 0])).min(1)
+    c = (_contacts(W, root) - _contacts(np.repeat(np.eye(3)[None, None], len(BONES), 1), [[0, P0[1, 1], 0]]))[..., 1].min(1)
     root[:, 1] -= gaussian_filter1d(minimum_filter1d(c, max(1, round(fps)), mode="nearest"), fps / 4, mode="nearest")
     write(out, root, W, fps)
     return len(Z)

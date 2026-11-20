@@ -82,6 +82,7 @@ def test_hand_grade():
     assert provenance.hand_grade(frames([100] * 5 + [10] * 5))["grade"] == "B"
     g = provenance.hand_grade(frames([100] * 4 + [10] * 6))
     assert g["grade"] == "C" and g["person_height_px"] == 700 and g["over64_right"] == 1.0
+    assert provenance.hand_grade(frames([100] * 9 + [np.nan]))["over64_left"] == 0.9  # no hand box found: not over 64
 
 
 def test_info_and_frame(tmp_path, capsys):  # VN Studio 모션 탭이 쓰는 cli info / frame
@@ -95,3 +96,17 @@ def test_info_and_frame(tmp_path, capsys):  # VN Studio 모션 탭이 쓰는 cli
     assert json.loads(capsys.readouterr().out) == {"fps": 24.0, "frames": 12, "duration": 0.5, "width": 64, "height": 48}
     cli.main(["frame", str(tmp_path / "v.mp4"), "0.25", str(tmp_path / "f.jpg")])
     assert cv2.imread(str(tmp_path / "f.jpg")).shape == (48, 64, 3)
+
+
+def test_flat_feet_lifts_heel_pitch():  # 하이힐: 두 발이 발끝 25° 내린 채 서 있으면 25°를 재서 편다
+    T, K = 10, len(bvh.BONES)
+    W = np.repeat(np.eye(3)[None, None], T, 0).repeat(K, 1)
+    for S in ("Left", "Right"):
+        W[:, bvh.NAMES.index(f"{S}Foot")] = Rotation.from_euler("x", 25, degrees=True).as_matrix()  # toes down
+    hip = np.tile([0, bvh.rest()[0][1, 1], 0], (T, 1))
+    W2, deg = bvh.flat_feet(W, hip, 30)
+    assert np.allclose(deg, 25, atol=0.5)
+    rise = lambda c: c[:, [0, 2], 1] - c[:, [1, 3], 1]  # heel height above ball, per foot
+    t0 = rise(bvh._contacts(np.eye(3)[None, None].repeat(K, 1), hip[:1]))
+    assert np.abs(rise(bvh._contacts(W2, hip)) - t0).max() < 0.005 < rise(bvh._contacts(W, hip)).min() - t0.max()
+    assert np.allclose(W2[:, bvh.NAMES.index("LeftToeBase")], np.eye(3))  # toes keep their world rotation

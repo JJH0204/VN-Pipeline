@@ -56,6 +56,7 @@ export function createMotionView() {
   let pick = null; // [x, y] 원본 픽셀
   let smooth;
   let inPlace;
+  let heels;
   let guard;
   let timing = { load: 15, per_frame: 2.3, per_detect: 9, export: 15 };
   let clips = [];
@@ -90,7 +91,7 @@ export function createMotionView() {
     guard.update(active ? '모션 작업이 진행 중입니다. 한 번에 하나만 만들 수 있습니다.' : '');
   }
   function persist() {
-    lsSet(OPTS_KEY, { smooth: smooth.get(), in_place: inPlace.get(), det: $.det.value, source: $.source.value, choreo: $.choreo.value });
+    lsSet(OPTS_KEY, { smooth: smooth.get(), in_place: inPlace.get(), heels: heels.get(), det: $.det.value, source: $.source.value, choreo: $.choreo.value });
   }
   function validName() {
     const v = $.name.value.trim();
@@ -191,7 +192,7 @@ export function createMotionView() {
     persist();
     const body = {
       upload: up.id, name: $.name.value.trim(), start: s.start, duration: s.dur, pick,
-      det_every: Math.max(0, Math.round(Number($.det.value) || 0)), smooth: smooth.get(), in_place: inPlace.get(),
+      det_every: Math.max(0, Math.round(Number($.det.value) || 0)), smooth: smooth.get(), in_place: inPlace.get(), heels: heels.get(),
       source: $.source.value, source_note: $.snote.value.trim(), choreo: $.choreo.value, choreo_note: $.cnote.value.trim(),
       reasons: $.reasons.value.split('\n').map((x) => x.trim()).filter(Boolean),
     };
@@ -314,7 +315,7 @@ export function createMotionView() {
     }
     if (c.variants.length) {
       body.push(h('div', { class: 'chip-row mo-variants' }, h('span', { class: 'muted' }, '보정:'),
-        c.variants.map((v) => h('span', { class: 'chip chip-sm' }, SMOOTH[v.smooth][0].replace(' (기본)', '') + (v.in_place ? ' · 제자리' : '')))));
+        c.variants.map((v) => h('span', { class: 'chip chip-sm' }, SMOOTH[v.smooth][0].replace(' (기본)', '') + (v.in_place ? ' · 제자리' : '') + (v.heels ? ' · 힐 보정' : '')))));
     }
     const actions = h('div', { class: 'mo-actions' });
     if (c.src_url && c.variants.some((v) => v.fbx_url)) {
@@ -339,16 +340,17 @@ export function createMotionView() {
       Object.entries(SMOOTH).map(([k, [t]]) => h('option', { value: k }, t)));
     sel.value = c.variants.some((v) => v.smooth === 'strong') ? 'off' : 'strong';
     const ip = h('input', { type: 'checkbox' });
+    const hl = h('input', { type: 'checkbox' });
     const btn = h('button', { type: 'button', class: 'btn btn-sm' }, '내보내기');
     btn.addEventListener('click', safe(async () => {
       const res = await withBusy(btn, () => api(`/api/motion/clips/${encodeURIComponent(c.name)}/export`, {
-        method: 'POST', body: { smooth: sel.value, in_place: ip.checked }, timeout: 330000,
+        method: 'POST', body: { smooth: sel.value, in_place: ip.checked, heels: hl.checked }, timeout: 330000,
       }));
       toast(`다시 내보냈습니다: ${res.message || c.name}`, 'success');
       loadClips();
     }));
     return h('details', { class: 'mo-export' }, h('summary', {}, '다른 보정으로 다시 내보내기 (몇 초)'),
-      h('div', { class: 'mo-export-row' }, sel, h('label', { class: 'check' }, ip, '제자리'), btn,
+      h('div', { class: 'mo-export-row' }, sel, h('label', { class: 'check' }, ip, '제자리'), h('label', { class: 'check' }, hl, '힐 보정'), btn,
         h('span', { class: 'field-note' }, '같은 보정은 덮어씁니다. 추정은 다시 하지 않습니다.')));
   }
   async function deleteClip(c) {
@@ -376,7 +378,7 @@ export function createMotionView() {
     const box3d = h('div', { class: 'mo-pv-3d' }, spinner('3D 불러오는 중…'));
     const overOn = h('input', { type: 'checkbox' });
     const sel = h('select', { class: 'select select-sm', 'aria-label': '보정' },
-      withFbx.map((v) => h('option', { value: v.smooth }, SMOOTH[v.smooth][0] + (v.in_place ? ' · 제자리' : ''))));
+      withFbx.map((v) => h('option', { value: v.smooth }, SMOOTH[v.smooth][0] + (v.in_place ? ' · 제자리' : '') + (v.heels ? ' · 힐 보정' : ''))));
     sel.hidden = withFbx.length < 2;
     const body = h('div', {},
       h('div', { class: 'mo-pv' }, h('div', { class: 'mo-pv-src' }, video, over), box3d),
@@ -489,6 +491,10 @@ export function createMotionView() {
             <div data-ref="inPlaceSlot"></div>
             <div class="field-note">카메라가 움직인 영상이나 게임용 제자리 클립에 켭니다. Unity의 Bake Into Pose로는 수평 이동이 없어지지 않습니다.</div>
           </div>
+          <div class="field">
+            <div data-ref="heelsSlot"></div>
+            <div class="field-note">댄서가 하이힐을 신은 영상에 켭니다. 서 있는 발이 뒤꿈치를 든 만큼 발을 평평하게 펴고 몸을 그만큼 낮춥니다.</div>
+          </div>
           <details class="fold">
             <summary>고급</summary>
             <div class="fold-body">
@@ -555,6 +561,8 @@ export function createMotionView() {
     $.smoothSlot.append(smooth.el);
     inPlace = switchToggle({ id: 'mo-inplace', label: '제자리 (수평 이동 없애기)', value: !!opts.in_place, onChange: persist });
     $.inPlaceSlot.append(inPlace.el);
+    heels = switchToggle({ id: 'mo-heels', label: '힐 보정 (발 평평하게)', value: !!opts.heels, onChange: persist });
+    $.heelsSlot.append(heels.el);
     if (opts.det !== undefined && opts.det !== '') $.det.value = opts.det;
     if (SOURCES.some(([v]) => v === opts.source)) $.source.value = opts.source;
     if (CHOREOS.some(([v]) => v === opts.choreo)) $.choreo.value = opts.choreo;

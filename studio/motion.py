@@ -282,6 +282,7 @@ class Motion:
         if smooth not in SMOOTHS:
             raise ApiError(400, "보정은 light, strong, off 중 하나입니다")
         in_place = to_bool(b.get("in_place", False), "제자리")
+        heels = to_bool(b.get("heels", False), "힐 보정")
         args = ["run", str(video), name, f"--source={source}", f"--source-note={snote}", f"--choreo={choreo}",
                 f"--choreo-note={cnote}", *(f"--reason={r}" for r in reasons), f"--start={start}",
                 f"--duration={duration}", f"--det-every={det_every}", f"--smooth={smooth}"]
@@ -297,8 +298,10 @@ class Motion:
             pick = None
         if in_place:
             args.append("--in-place")
+        if heels:
+            args.append("--heels")
         opts = {"start": start, "duration": duration, "pick": pick, "det_every": det_every, "smooth": smooth,
-                "in_place": in_place, "source": source, "choreo": choreo}
+                "in_place": in_place, "heels": heels, "source": source, "choreo": choreo}
         return args, {"upload": uid, "filename": info.get("filename"), "name": name, "frames": frames,
                       "estimate": round(estimate_seconds(frames, det_every)), "options": opts}
 
@@ -445,7 +448,7 @@ class Motion:
                 continue
             c = m.get("cleanup") or {}
             fbx = d / f"{name}_{smooth}.fbx"
-            variants.append({"smooth": smooth, "in_place": bool(c.get("in_place")), "frames": c.get("frames"),
+            variants.append({"smooth": smooth, "in_place": bool(c.get("in_place")), "heels": bool(c.get("heels")), "frames": c.get("frames"),
                              "fps": c.get("fps"), "mtime": j.stat().st_mtime,
                              "fbx_url": file_url(rel_posix(fbx, OUTPUT_DIR)) if fbx.is_file() else None,
                              "json_url": file_url(rel_posix(j, OUTPUT_DIR))})
@@ -469,18 +472,20 @@ class Motion:
             raise ApiError(409, "이 클립은 지금 만드는 중입니다. 끝나거나 취소한 뒤 다시 시도하세요.", reason="running")
 
     async def export(self, name, body):
-        """POST /api/motion/clips/{name}/export {smooth, in_place} — 이미 추정한 프레임을 다른 보정으로 (수 초)"""
+        """POST /api/motion/clips/{name}/export {smooth, in_place, heels} — 이미 추정한 프레임을 다른 보정으로 (수 초)"""
         d = clip_dir(name)
         self._check_idle(name)
         smooth = body.get("smooth") or "light"
         if smooth not in SMOOTHS:
             raise ApiError(400, "보정은 light, strong, off 중 하나입니다")
         in_place = to_bool(body.get("in_place", False), "제자리")
+        heels = to_bool(body.get("heels", False), "힐 보정")
         if not (d / "source.json").is_file() or not any((d / "frames").glob("f*.npz")):
             raise ApiError(409, "추정한 프레임이 없어 다시 내보낼 수 없습니다 (추정이 끝나지 않은 클립)")
         async with self.export_lock:
             t0 = time.time()
-            rc, out, err = await run_cli(["export", name, f"--smooth={smooth}", *(["--in-place"] if in_place else [])],
+            rc, out, err = await run_cli(["export", name, f"--smooth={smooth}", *(["--in-place"] if in_place else []),
+                                          *(["--heels"] if heels else [])],
                                          300)
         if rc:
             raise ApiError(500, "다시 내보내지 못했습니다: " + (_last_line(err) or _last_line(out)),

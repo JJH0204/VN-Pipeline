@@ -1,6 +1,6 @@
 """모션 파이프라인: 영상 → 한 사람의 3D 동작 → Unity Humanoid FBX + .motion.json. 실행은 scripts/motion.sh.
   run VIDEO NAME --source TYPE --choreo TYPE [--start 초] [--duration 초] [--pick X,Y] [--smooth light|strong|off]
-  export NAME [--smooth light|strong|off] [--in-place]   이미 추정한 프레임을 다른 보정으로 다시 내보낸다(추정 없이 수 초)
+  export NAME [--smooth light|strong|off] [--in-place] [--heels]   이미 추정한 프레임을 다른 보정으로 다시 내보낸다(추정 없이 수 초)
   info VIDEO          길이·fps·크기를 JSON 한 줄로 (VN Studio 모션 탭)
   frame VIDEO T OUT   T초 프레임을 JPEG로 (VN Studio에서 따라갈 사람 고르기)
 결과: output/motion/NAME/{src.mp4, guide_audio.wav, frames/, source.json, NAME_<보정>.bvh/.fbx/.motion.json}
@@ -27,7 +27,7 @@ def blender(src, dst):
         sys.exit(f"Blender FBX 변환 실패: {dst}\n{r.stdout[-2000:]}{r.stderr[-2000:]}")
 
 
-def export(name, smooth, in_place):
+def export(name, smooth, in_place, heels=False):
     import cv2
     d = OUT / name
     if not (d / "source.json").exists():
@@ -40,10 +40,10 @@ def export(name, smooth, in_place):
     if not fps:
         sys.exit(f"{d}/src.mp4 의 fps를 읽지 못함")
     stem = d / f"{name}_{smooth}"
-    n = bvh.convert(d / "frames", f"{stem}.bvh", fps, smooth, in_place)
+    n = bvh.convert(d / "frames", f"{stem}.bvh", fps, smooth, in_place, heels)
     blender(f"{stem}.bvh", f"{stem}.fbx")
     rec = provenance.record(**json.loads((d / "source.json").read_text()),
-                            cleanup={"smooth": smooth, "in_place": in_place, "fps": round(fps, 3), "frames": n},
+                            cleanup={"smooth": smooth, "in_place": in_place, "heels": heels, "fps": round(fps, 3), "frames": n},
                             quality={"hands": provenance.hand_grade(bvh.load_frames(d / "frames"))})
     Path(f"{stem}.motion.json").write_text(json.dumps(rec, ensure_ascii=False, indent=2) + "\n")
     print(f"{stem}.fbx: {n}프레임 {n / fps:.2f}초, 등급 {rec['license']['level']}, 손 등급 {rec['quality']['hands']['grade']}")
@@ -100,7 +100,7 @@ def run(a):
     from motion.estimate import estimate  # loads the models: only when estimating
     estimate(d / "src.mp4", d / "frames", a.pick, a.det_every)
     print("단계: FBX 변환", flush=True)
-    export(a.name, a.smooth, a.in_place)
+    export(a.name, a.smooth, a.in_place, a.heels)
 
 
 def name(s):  # becomes a folder under output/motion
@@ -131,6 +131,7 @@ def main(argv=None):
         x.add_argument("--smooth", choices=bvh.SMOOTH, default="light",
                        help="light: 빠른 손동작을 덜 지움 / strong: 떨림을 가장 많이 지움 / off: 원본 그대로")
         x.add_argument("--in-place", action="store_true", help="수평 이동을 없앤다 (카메라가 움직인 영상, 게임용 제자리 클립)")
+        x.add_argument("--heels", action="store_true", help="힐을 신은 댄서: 뒤꿈치 든 발을 평평하게 펴고 몸을 그만큼 낮춘다")
     i = sub.add_parser("info", help="영상 길이·fps·크기 (JSON)")
     i.add_argument("video")
     f = sub.add_parser("frame", help="한 프레임을 JPEG로")
@@ -141,7 +142,7 @@ def main(argv=None):
     if a.cmd == "run":
         run(a)
     elif a.cmd == "export":
-        export(a.name, a.smooth, a.in_place)
+        export(a.name, a.smooth, a.in_place, a.heels)
     elif a.cmd == "info":
         info(a.video)
     else:
