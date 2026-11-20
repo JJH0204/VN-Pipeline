@@ -5,13 +5,14 @@ Usage:
   blender --background --python bvh_to_fbx.py -- input.bvh output.fbx
 
 Unity FBX settings applied:
-  - Axis: Y-up (Unity)
-  - Scale: 1.0 (Blender cm → Unity m handled at Unity import via FBX unit)
-  - Apply unit scale: True
+  - 루트(뼈대 오브젝트) 회전 0·스케일 1, 미터, Y-up, +Z 정면. 기본(Z-up 뼈대 + 내보내기 -90°)은 Unity 프리팹 루트가 (270,0,0)·(100,100,100)이 된다.
+    BVH를 변환 없이(Y-up 그대로) 읽고 오브젝트를 +90°X로 눕히면 내보내기의 Y-up 변환(-90°X)과 상쇄되어 루트가 0이 된다.
+  - FBX 헤더 UnitScaleFactor 100 = 1 단위 1 m (FBX_SCALE_ALL)
 """
 
 import bpy
 import sys
+import math
 import os
 
 def convert(bvh_path: str, fbx_path: str):
@@ -28,9 +29,10 @@ def convert(bvh_path: str, fbx_path: str):
         update_scene_duration=True,
         use_cyclic=False,
         rotate_mode='NATIVE',
-        axis_forward='-Z',
-        axis_up='Y',
+        axis_forward='Y',  # 변환 없음: BVH의 Y-up 좌표를 그대로 둔다(아래에서 오브젝트를 돌린다)
+        axis_up='Z',
     )
+    bpy.context.object.rotation_euler.x = math.pi / 2
 
     # 임포터는 장면 길이를 늘리기만 하고 줄이지 않는다(기본 250프레임) → 짧은 클립도 250프레임으로 구워지므로 액션 길이에 맞춘다
     scene = bpy.context.scene
@@ -75,7 +77,7 @@ def convert(bvh_path: str, fbx_path: str):
         axis_up='Y',
         global_scale=1.0,
         apply_unit_scale=True,
-        apply_scale_options='FBX_SCALE_NONE',
+        apply_scale_options='FBX_SCALE_ALL',
     )
 
     print(f"[bvh2fbx] FBX 익스포트 완료: {fbx_path}")
