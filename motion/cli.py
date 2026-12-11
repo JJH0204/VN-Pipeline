@@ -27,7 +27,7 @@ def blender(src, dst):
         sys.exit(f"Blender FBX 변환 실패: {dst}\n{r.stdout[-2000:]}{r.stderr[-2000:]}")
 
 
-def export(name, smooth, in_place, heels=False):
+def export(name, smooth, in_place, heels=False, no_collapse_filter=False):
     import cv2
     d = OUT / name
     if not (d / "source.json").exists():
@@ -40,11 +40,18 @@ def export(name, smooth, in_place, heels=False):
     if not fps:
         sys.exit(f"{d}/src.mp4 의 fps를 읽지 못함")
     stem = d / f"{name}_{smooth}"
-    n = bvh.convert(d / "frames", f"{stem}.bvh", fps, smooth, in_place, heels)
+    Z = bvh.load_frames(d / "frames")
+    if no_collapse_filter:
+        filtered = {"enabled": False, "count": 0, "ranges": [], "threshold": None}
+    else:
+        Z, filtered = bvh.filter_collapsed(Z, fps)
+    print(f"무너진 프레임 필터: {filtered['count']}개 (활성: {filtered['enabled']})", flush=True)
+    n = bvh.convert(d / "frames", f"{stem}.bvh", fps, smooth, in_place, heels, data=Z)
     blender(f"{stem}.bvh", f"{stem}.fbx")
     rec = provenance.record(**json.loads((d / "source.json").read_text()),
-                            cleanup={"smooth": smooth, "in_place": in_place, "heels": heels, "fps": round(fps, 3), "frames": n},
-                            quality={"hands": provenance.hand_grade(bvh.load_frames(d / "frames"))})
+                            cleanup={"smooth": smooth, "in_place": in_place, "heels": heels, "fps": round(fps, 3), "frames": n,
+                                     "collapsed_frames": filtered},
+                            quality={"hands": provenance.hand_grade(Z)})
     Path(f"{stem}.motion.json").write_text(json.dumps(rec, ensure_ascii=False, indent=2) + "\n")
     print(f"{stem}.fbx: {n}프레임 {n / fps:.2f}초, 등급 {rec['license']['level']}, 손 등급 {rec['quality']['hands']['grade']}")
 
@@ -100,7 +107,7 @@ def run(a):
     from motion.estimate import estimate  # loads the models: only when estimating
     estimate(d / "src.mp4", d / "frames", a.pick, a.det_every)
     print("단계: FBX 변환", flush=True)
-    export(a.name, a.smooth, a.in_place, a.heels)
+    export(a.name, a.smooth, a.in_place, a.heels, a.no_collapse_filter)
 
 
 def name(s):  # becomes a folder under output/motion
@@ -132,6 +139,7 @@ def main(argv=None):
                        help="light: 빠른 손동작을 덜 지움 / strong: 떨림을 가장 많이 지움 / off: 원본 그대로")
         x.add_argument("--in-place", action="store_true", help="수평 이동을 없앤다 (카메라가 움직인 영상, 게임용 제자리 클립)")
         x.add_argument("--heels", action="store_true", help="힐을 신은 댄서: 뒤꿈치 든 발을 평평하게 펴고 몸을 그만큼 낮춘다")
+        x.add_argument("--no-collapse-filter", action="store_true", help="무너진 추정 프레임 필터를 끈다")
     i = sub.add_parser("info", help="영상 길이·fps·크기 (JSON)")
     i.add_argument("video")
     f = sub.add_parser("frame", help="한 프레임을 JPEG로")
@@ -142,7 +150,7 @@ def main(argv=None):
     if a.cmd == "run":
         run(a)
     elif a.cmd == "export":
-        export(a.name, a.smooth, a.in_place, a.heels)
+        export(a.name, a.smooth, a.in_place, a.heels, a.no_collapse_filter)
     elif a.cmd == "info":
         info(a.video)
     else:

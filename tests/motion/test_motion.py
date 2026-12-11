@@ -58,6 +58,19 @@ def test_missing_frame_repeats_previous(tmp_path):
     assert [int(z["x"]) for z in bvh.load_frames(tmp_path)] == [0, 1, 1, 3]
 
 
+def test_collapsed_frames():
+    d = np.linspace(0.8, 4, 180)
+    frames = [{"pred_cam_t": [0, 0, z], "bbox": [0, 0, 1, 1]} for z in d]
+    assert bvh.filter_collapsed(frames, 30)[1]["count"] == 0
+    for i, z in ((0, np.nan), (60, 7), (61, 1e11), (179, 0)):
+        frames[i] = {"pred_cam_t": [0, 0, z], "bbox": [0, 0, 1, 1]}
+    frames[100] = {"pred_cam_t": [0, 0, d[100]], "bbox": [0, 0, 0, 1]}
+    clean, report = bvh.filter_collapsed(frames, 30)
+    assert report["count"] == 5
+    assert clean[0] is frames[1] and clean[60] is frames[59] and clean[61] is frames[59]
+    assert clean[100] is frames[99] and clean[179] is frames[178]
+
+
 def test_convert_rest_pose_frames(tmp_path):
     for i in range(5):  # the MHR mean body in its rest pose, 5 m in front of the camera
         np.savez(tmp_path / f"f{i:06d}.npz", shape_params=np.zeros(45), mhr_model_params=np.zeros(204),

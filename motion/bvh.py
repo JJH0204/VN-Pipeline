@@ -151,12 +151,48 @@ def load_frames(frames):
     return Z
 
 
-def convert(frames, out, fps, smooth_preset="light", in_place=False, heels=False):
+def filter_collapsed(Z, fps):
+    """Replace invalid estimates before retargeting and floor fitting, without changing frame timing."""
+    distance = np.array([float(z["pred_cam_t"][2]) for z in Z])
+    invalid = ~np.isfinite(distance) | (distance <= 0)
+    bbox = np.array([np.asarray(z["bbox"]).reshape(-1)[:4] if "bbox" in z else [0, 0, 1, 1] for z in Z])
+    degenerate = ~np.isfinite(bbox).all(axis=1) | (bbox[:, 2] <= bbox[:, 0]) | (bbox[:, 3] <= bbox[:, 1])
+    valid = ~(invalid | degenerate)
+    window = min(len(Z), max(1, round(fps)))
+    spike = np.zeros(len(Z), dtype=bool)
+    for i in range(len(Z)):
+        start = min(max(0, i - window // 2), len(Z) - window)
+        local = distance[start:start + window][valid[start:start + window]]
+        if valid[i] and len(local):
+            median = np.median(local)
+            spike[i] = distance[i] > 2 * median or distance[i] < median / 2
+    reasons = {"invalid_camera_distance": invalid, "degenerate_bbox": degenerate, "camera_distance_outlier": spike}
+    bad = invalid | degenerate | spike
+    good = np.flatnonzero(~bad)
+    if not len(good):
+        raise ValueError("모든 프레임이 무너져 대체할 정상 프레임이 없다")
+    filled = list(Z)
+    last = int(good[0])
+    for i in range(len(Z)):
+        if bad[i]:
+            filled[i] = Z[last]
+        else:
+            last = i
+    ranges = []
+    for reason, mask in reasons.items():
+        bounds = np.flatnonzero(np.diff(np.r_[False, mask, False])).reshape(-1, 2)
+        ranges.extend({"reason": reason, "frames": [int(a), int(b - 1)],
+                       "seconds": [round(a / fps, 3), round((b - 1) / fps, 3)]} for a, b in bounds)
+    return filled, {"enabled": True, "count": int(bad.sum()), "ranges": ranges,
+                    "threshold": {"window_seconds": window / fps, "distance_ratio": 2.0}}
+
+
+def convert(frames, out, fps, smooth_preset="light", in_place=False, heels=False, data=None):
     """npz frames -> BVH. Root: hips position from the camera translation (x, z relative to the first frame, y
     absolute), so travel is real only with a fixed camera; in_place drops horizontal travel; heels flattens the feet
     of a dancer in high heels (flat_feet)."""
     P0, G0, R, pos, ends = rest()
-    Z = load_frames(frames)
+    Z = filter_collapsed(load_frames(frames), fps)[0] if data is None else data
     P, G = mhr(*(np.stack([z[k] for z in Z]) for k in ("shape_params", "mhr_model_params", "expr_params")))
     D = G @ np.swapaxes(G0, -1, -2)[None]  # world rotation each joint made relative to rest, (T, 127, 3, 3)
     cam = np.stack([z["pred_cam_t"] for z in Z]) * [1, -1, -1]  # camera coords (y down, z forward) -> MHR axes
