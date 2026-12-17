@@ -1,5 +1,6 @@
 // 예상 소요 시간 (M4 Pro 기준 대략치). 모든 값은 "예상"으로 표기한다.
 import { sizeWH, clamp, fmtDuration, roundEta, nowSec, noPeople } from './util.js';
+import { store } from './store.js';
 
 const BASE_AREA = 832 * 1216;
 const T_BASE = 95;
@@ -31,6 +32,30 @@ export function jobEtaOpts(job, opts = {}) {
  * @returns {{min: number, max: number}} 초
  */
 export function estimate(spec, opts = {}) {
+  const e = baseEstimate(spec, opts);
+  const f = measuredFactor(spec.mode || 'prompt');
+  return { min: Math.round(e.min * f), max: Math.round(e.max * f) };
+}
+
+/** 이 Mac에서 실제로 걸린 시간 보정: 최근 완료 작업의 (실제 / 예상 가운데값) 중앙값.
+ *  같은 종류가 2개 이상이면 그것만, 아니면 전체. 2개 미만이면 1(표 그대로). 0.5~5배로 제한 */
+function measuredFactor(mode) {
+  const all = [];
+  const same = [];
+  for (const j of store.jobs.values()) {
+    if (j.status !== 'done' || !j.started || !j.finished || !j.spec) continue;
+    const e = baseEstimate(j.spec, jobEtaOpts(j));
+    const mid = (e.min + e.max) / 2;
+    if (mid < 10) continue;
+    const r = (j.finished - j.started) / mid;
+    all.push(r);
+    if ((j.spec.mode || 'prompt') === mode) same.push(r);
+  }
+  const xs = (same.length >= 2 ? same : all).sort((a, b) => a - b);
+  return xs.length >= 2 ? clamp(xs[Math.floor(xs.length / 2)], 0.5, 5) : 1;
+}
+
+function baseEstimate(spec, opts = {}) {
   const mode = spec.mode || 'prompt';
   const pose = usesPose(spec);
   const size = !spec.size && pose && Array.isArray(opts.poseSize) ? opts.poseSize : spec.size;

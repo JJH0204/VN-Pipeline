@@ -1017,7 +1017,9 @@ export function jobMonitor(o = {}) {
     if (running.length) return running[0];
     const queued = jobs.filter((j) => j.status === 'queued').sort((a, b) => (a.created || 0) - (b.created || 0));
     if (queued.length) return queued[0];
-    return jobs.slice().sort((a, b) => (b.finished || b.created || 0) - (a.finished || a.created || 0))[0] || null;
+    // 처음 화면: 결과 파일을 모두 지운 작업은 건너뛴다 (큰 '결과 파일을 찾을 수 없습니다' 대신 그 전 결과나 빈 안내)
+    const kept = jobs.filter((j) => !(j.missing_outputs && !(j.outputs || []).length));
+    return kept.sort((a, b) => (b.finished || b.created || 0) - (a.finished || a.created || 0))[0] || null;
   }
 
   let lastPh = '';
@@ -1264,7 +1266,7 @@ export function jobMonitor(o = {}) {
           showImg(first.url, 'output', first.path);
         }
       } else if (!imgKind) {
-        setPlaceholder('done-empty', job);
+        setPlaceholder(job.missing_outputs ? 'missing' : 'done-empty', job);
       }
     } else if (queued) {
       if (!imgKind) setPlaceholder('queued', job);

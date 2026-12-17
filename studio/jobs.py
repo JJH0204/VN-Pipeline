@@ -440,10 +440,31 @@ def check_models(graph):
         raise ApiError(400, "모델 파일을 찾을 수 없습니다: " + ", ".join(dict.fromkeys(missing)) + hint)
 
 
+# 흔한 실패(영문 예외 문구) → 한국어 안내. 앞에서부터 처음 맞는 것 하나
+COMMON_ERRORS = (
+    (("out of memory", "insufficient memory", "allocation on device"),
+     "메모리가 부족합니다. 다른 프로그램(모션 추정 등)을 닫거나, 크기·장수를 줄이거나, 하이레즈를 끄고 다시 시도하세요."),
+    (("no space left",), "디스크 공간이 부족합니다. 외장 SSD(T7)의 빈 공간을 확인하세요."),
+    (("read-only file system", "permission denied", "operation not permitted"),
+     "파일을 쓸 수 없습니다. 외장 SSD(T7)가 연결되어 있는지, 폴더 권한이 맞는지 확인하세요."),
+    (("error while deserializing", "header too large", "incomplete metadata", "invalid load key", "unexpected eof"),
+     "모델 파일이 손상됐거나 덜 받아졌습니다. 모델·LoRA 탭에서 그 파일을 지우고 다시 받으세요."),
+    (("connection refused", "cannot connect to host", "server disconnected"),
+     "엔진(ComfyUI)에 연결할 수 없습니다. 상단의 [엔진 시작] 또는 [재시작]을 누르세요."),
+    (("processing interrupted", "interrupted"), "작업이 중간에 멈췄습니다(취소 또는 엔진 재시작). 다시 생성하세요."),
+)
+
+
+def explain(text):
+    """예외 문구 → 한국어 안내 한 줄 ('' = 모르는 실패)"""
+    t = (text or "").lower()
+    return next((msg for keys, msg in COMMON_ERRORS if any(k in t for k in keys)), "")
+
+
 def _hint(text):
     t = (text or "").lower()
-    if "out of memory" in t or "mps backend out of memory" in t or "insufficient memory" in t:
-        return " → 메모리가 부족합니다. 다른 프로그램을 닫거나, 크기·장수를 줄이거나, 하이레즈를 끄고 다시 시도하세요."
+    if explain(t):
+        return " → " + explain(t)
     if "not in list" in t or "value_not_in_list" in t:
         return " → 지정한 모델/LoRA 파일을 ComfyUI가 찾지 못했습니다. 파일을 추가했다면 엔진을 재시작하세요."
     if "does not exist" in t and "node" in t:
@@ -515,6 +536,11 @@ class JobManager:
     def public(self, job):
         j = dict(job)
         j["has_preview"] = job["id"] in self.previews
+        outs = job.get("outputs") or []
+        if outs and job.get("status") not in ACTIVE:  # 지운 결과는 빼고 개수만 (깨진 썸네일 방지)
+            keep = [o for o in outs if (config.OUTPUT_DIR / o.get("path", "")).is_file()]
+            if len(keep) != len(outs):
+                j["outputs"], j["missing_outputs"] = keep, len(outs) - len(keep)
         return j
 
     def get(self, job_id):

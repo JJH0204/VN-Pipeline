@@ -49,7 +49,7 @@ from studio.downloads import DownloadManager  # noqa: E402
 from studio.events import EventHub, encode_event  # noqa: E402
 from studio.gallery import Gallery, file_path_for  # noqa: E402
 from studio.game_pixel import GamePixel  # noqa: E402
-from studio.jobs import JobManager  # noqa: E402
+from studio.jobs import JobManager, explain  # noqa: E402
 from studio.library import Library  # noqa: E402
 from studio.motion import Motion  # noqa: E402
 from studio.poses import Poses  # noqa: E402
@@ -234,7 +234,8 @@ def make_middlewares(port):
             raise
         except Exception as e:
             log.exception("처리 중 예외: %s %s", request.method, request.path)
-            return json_error(500, f"서버 내부 오류가 발생했습니다: {e.__class__.__name__}: {e}"[:500])
+            why = explain(f"{e.__class__.__name__} {e}")
+            return json_error(500, (f"{why} " if why else "") + f"(서버 내부 오류: {e.__class__.__name__}: {e})"[:500])
 
     @web.middleware
     async def guard(request, handler):

@@ -95,3 +95,27 @@ def test_gallery_classify_project_paths():
     assert classify("haru/concept/a.png") == ("concept", "haru")
     assert classify("icons/pixel/a.png") == ("icon", None)
     assert classify("_secret/dormireve/backgrounds/a.png") == ("bg", None)
+
+
+def test_common_errors_in_korean():
+    from studio.jobs import explain, format_exec_error
+    assert "메모리" in explain("MPS backend out of memory (MPS allocated: 18 GB)")
+    assert "디스크" in explain("OSError: [Errno 28] No space left on device")
+    assert "손상" in explain("Error while deserializing header: HeaderTooLarge")
+    assert explain("some new failure") == ""
+    msg = format_exec_error({"node_id": "5", "exception_message": "Allocation on device", "exception_type": "torch.OutOfMemoryError"},
+                            {"5": "1차 생성"})
+    assert msg.startswith("'1차 생성' 단계에서") and "메모리가 부족합니다" in msg
+
+
+def test_finished_job_hides_deleted_outputs(tmp_path, monkeypatch):
+    from studio import jobs as jm
+    monkeypatch.setattr(config, "OUTPUT_DIR", tmp_path)
+    (tmp_path / "a.png").write_bytes(b"x")
+    m = jm.JobManager.__new__(jm.JobManager)
+    m.previews = {}
+    job = {"id": "j", "status": "done", "outputs": [{"path": "a.png"}, {"path": "gone.png"}]}
+    pub = m.public(job)
+    assert [o["path"] for o in pub["outputs"]] == ["a.png"] and pub["missing_outputs"] == 1
+    assert len(job["outputs"]) == 2  # 기록 자체는 그대로
+    assert "missing_outputs" not in m.public(dict(job, status="running"))

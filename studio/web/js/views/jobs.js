@@ -117,7 +117,7 @@ export function createJobsView() {
 
   function renderOutputs(entry, job) {
     const outs = job.outputs || [];
-    const key = outs.map((o) => o.path).join('|');
+    const key = outs.map((o) => o.path).join('|') + `|${job.missing_outputs || 0}`;
     if (key === entry.outKey) return;
     entry.outKey = key;
     const box = entry.r.outputs;
@@ -136,6 +136,7 @@ export function createJobsView() {
       more.addEventListener('click', () => openJobOutputs(job, max));
       box.append(more);
     }
+    if (job.missing_outputs) box.append(h('span', { class: 'muted small' }, `지운 결과 ${job.missing_outputs}장`));
   }
 
   function tickRow(entry, job) {
