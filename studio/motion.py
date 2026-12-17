@@ -132,6 +132,15 @@ Unity 가져오기 설정
 """
 
 
+def _export_flags(b):
+    """요청의 내보내기 선택 → (motion.cli 인자, 기록용 옵션). both는 루트판+제자리판(_inplace)을 함께 만든다."""
+    o = {k: to_bool(b.get(k, False), label) for k, label in
+         (("in_place", "제자리"), ("heels", "힐 보정"), ("foot_lock", "발 고정"), ("both", "제자리·루트 함께"))}
+    flags = ["--both" if o["both"] else "--in-place" if o["in_place"] else None,
+             "--heels" if o["heels"] else None, "--foot-lock" if o["foot_lock"] else None]
+    return [f for f in flags if f], o
+
+
 class Motion:
     def __init__(self, hub, comfy, jobs):
         self.hub, self.comfy, self.jobs = hub, comfy, jobs
@@ -299,8 +308,9 @@ class Motion:
         smooth = b.get("smooth") or "light"
         if smooth not in SMOOTHS:
             raise ApiError(400, "보정은 light, strong, off 중 하나입니다")
-        in_place = to_bool(b.get("in_place", False), "제자리")
-        heels = to_bool(b.get("heels", False), "힐 보정")
+        flags, xopts = _export_flags(b)
+        focal = b.get("focal_px")
+        focal = None if focal in (None, "") else to_number(focal, "초점 거리", 50, 1e5)
         args = ["run", str(video), name, f"--source={source}", f"--source-note={snote}", f"--choreo={choreo}",
                 f"--choreo-note={cnote}", *(f"--reason={r}" for r in reasons), f"--start={start}",
                 f"--duration={duration}", f"--det-every={det_every}", f"--smooth={smooth}"]
@@ -314,12 +324,11 @@ class Motion:
             args.append(f"--pick={pick[0]},{pick[1]}")
         else:
             pick = None
-        if in_place:
-            args.append("--in-place")
-        if heels:
-            args.append("--heels")
+        if focal:
+            args.append(f"--focal-px={focal}")
+        args += flags
         opts = {"start": start, "duration": duration, "pick": pick, "det_every": det_every, "smooth": smooth,
-                "in_place": in_place, "heels": heels, "source": source, "choreo": choreo}
+                "focal_px": focal, **xopts, "source": source, "choreo": choreo}
         return args, {"upload": uid, "filename": info.get("filename"), "name": name, "frames": frames,
                       "estimate": round(estimate_seconds(frames, det_every)), "options": opts}
 
@@ -552,7 +561,7 @@ class Motion:
             "license": (meta or {}).get("license"), "hands": ((meta or {}).get("quality") or {}).get("hands"),
             "source": (meta or {}).get("source"), "choreography": (meta or {}).get("choreography"),
             "created": (meta or {}).get("created"), "tool": ((meta or {}).get("tool") or {}).get("estimator"),
-            "prompt": ((meta or {}).get("generation") or {}).get("prompt"),
+            "prompt": ((meta or {}).get("generation") or {}).get("prompt"), "camera": (meta or {}).get("camera"),
         }
 
     def _check_idle(self, name):
@@ -560,25 +569,22 @@ class Motion:
             raise ApiError(409, "이 클립은 지금 만드는 중입니다. 끝나거나 취소한 뒤 다시 시도하세요.", reason="running")
 
     async def export(self, name, body):
-        """POST /api/motion/clips/{name}/export {smooth, in_place, heels} — 이미 추정한 프레임을 다른 보정으로 (수 초)"""
+        """POST /api/motion/clips/{name}/export {smooth, in_place, heels, foot_lock, both} — 이미 추정한 프레임을 다른 보정으로 (수 초)"""
         d = clip_dir(name)
         self._check_idle(name)
         smooth = body.get("smooth") or "light"
         if smooth not in SMOOTHS:
             raise ApiError(400, "보정은 light, strong, off 중 하나입니다")
-        in_place = to_bool(body.get("in_place", False), "제자리")
-        heels = to_bool(body.get("heels", False), "힐 보정")
+        flags, xopts = _export_flags(body)
         if not (d / "source.json").is_file() or not any((d / "frames").glob("f*.npz")):
             raise ApiError(409, "추정한 프레임이 없어 다시 내보낼 수 없습니다 (추정이 끝나지 않은 클립)")
         async with self.export_lock:
             t0 = time.time()
-            rc, out, err = await run_cli(["export", name, f"--smooth={smooth}", *(["--in-place"] if in_place else []),
-                                          *(["--heels"] if heels else [])],
-                                         300)
+            rc, out, err = await run_cli(["export", name, f"--smooth={smooth}", *flags], 300)
         if rc:
             raise ApiError(500, "다시 내보내지 못했습니다: " + (_last_line(err) or _last_line(out)),
                            log_tail=(out + err).splitlines()[-LOG_TAIL:])
-        log.info("모션 다시 내보내기: %s %s%s (%.1f초)", name, smooth, " 제자리" if in_place else "", time.time() - t0)
+        log.info("모션 다시 내보내기: %s %s %s (%.1f초)", name, smooth, " ".join(flags), time.time() - t0)
         return {"ok": True, "message": _last_line(out), "clip": await asyncio.to_thread(self._clip, d)}
 
     async def bundle(self, name, variant):

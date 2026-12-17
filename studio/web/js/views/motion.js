@@ -29,6 +29,11 @@ const STATUS = { waiting: ['대기 중', 'info'], running: ['만드는 중', 'ac
 
 const tc = (sec) => `${Math.floor(sec / 60)}:${(sec % 60).toFixed(1).padStart(4, '0')}`; // 1:05.3
 const frameUrl = (name, i) => `/files/motion/${encodePath(name)}/frames/f${String(i).padStart(6, '0')}.jpg`;
+// 수평 이동: 루트 모션 그대로 / 제자리 / 둘 다 (motion.cli --in-place, --both)
+const TRAVEL = [['root', '루트 그대로', '영상 속 이동을 그대로 (고정 카메라, 공격 스텝 등)'],
+  ['inplace', '제자리', '수평 이동을 없앱니다 (카메라가 움직인 영상, 걷기·대기 같은 게임용 제자리 클립)'],
+  ['both', '둘 다', '루트판과 제자리판(_inplace)을 함께 내보냅니다']];
+const travelBody = (t) => ({ in_place: t === 'inplace', both: t === 'both' });
 const vLabel = (v) => SMOOTH[v.smooth][0].replace(' (기본)', '') + (v.in_place ? ' · 제자리' : '') + (v.foot_lock ? ' · 발 고정' : '') + (v.heels ? ' · 힐 보정' : '');
 const options = (list) => list.map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
 
@@ -57,7 +62,8 @@ export function createMotionView() {
   let videoUrl = null;
   let pick = null; // [x, y] 원본 픽셀
   let smooth;
-  let inPlace;
+  let travel;
+  let footLock;
   let heels;
   let guard;
   let timing = { load: 15, per_frame: 2.3, per_detect: 9, export: 15 };
@@ -93,7 +99,7 @@ export function createMotionView() {
     guard.update(active ? '모션 작업이 진행 중입니다. 한 번에 하나만 만들 수 있습니다.' : '');
   }
   function persist() {
-    lsSet(OPTS_KEY, { smooth: smooth.get(), in_place: inPlace.get(), heels: heels.get(), det: $.det.value, source: $.source.value, choreo: $.choreo.value });
+    lsSet(OPTS_KEY, { smooth: smooth.get(), travel: travel.get(), foot_lock: footLock.get(), heels: heels.get(), focal: $.focal.value, det: $.det.value, source: $.source.value, choreo: $.choreo.value });
   }
   function validName() {
     const v = $.name.value.trim();
@@ -194,7 +200,8 @@ export function createMotionView() {
     persist();
     const body = {
       upload: up.id, name: $.name.value.trim(), start: s.start, duration: s.dur, pick,
-      det_every: Math.max(0, Math.round(Number($.det.value) || 0)), smooth: smooth.get(), in_place: inPlace.get(), heels: heels.get(),
+      det_every: Math.max(0, Math.round(Number($.det.value) || 0)), smooth: smooth.get(), ...travelBody(travel.get()), foot_lock: footLock.get(), heels: heels.get(),
+      focal_px: Number($.focal.value) || null,
       source: $.source.value, source_note: $.snote.value.trim(), choreo: $.choreo.value, choreo_note: $.cnote.value.trim(),
       reasons: $.reasons.value.split('\n').map((x) => x.trim()).filter(Boolean),
     };
@@ -361,7 +368,9 @@ export function createMotionView() {
       c.tool === 'import' ? badge('가져온 파일', 'muted') : null,
       hd ? badge(hd[0], hd[1], handTip) : null);
     const meta = v0 ? `${v0.frames}프레임 · ${(v0.frames / v0.fps).toFixed(1)}초 · ${v0.fps}fps${c.created ? ` · ${c.created}` : ''}` : '';
-    const body = [head, meta ? h('div', { class: 'mo-clip-meta' }, meta) : null, c.prompt ? h('div', { class: 'mo-clip-meta' }, `“${c.prompt}”`) : null];
+    const body = [head, meta ? h('div', { class: 'mo-clip-meta' }, meta) : null, c.prompt ? h('div', { class: 'mo-clip-meta' }, `“${c.prompt}”`) : null,
+      c.camera ? h('div', { class: 'mo-clip-meta', title: '추정에 쓴 카메라 초점 거리 (--focal-px · 촬영 폴더 takes.csv · SAM 기본값=화면 대각선)' },
+        `초점 거리 ${c.camera.focal_px}px (${c.camera.source === 'sam_default' ? 'SAM 기본값' : c.camera.source === '--focal-px' ? '직접 입력' : c.camera.source})`) : null];
     if (lv || hd) {
       body.push(h('details', { class: 'mo-why' }, h('summary', {}, '출처·손 등급 보기'),
         h('ul', {}, (c.license?.reasons || []).map((r) => h('li', {}, r)), hd ? h('li', {}, `손 등급 ${c.hands.grade}: ${handTip}`) : null)));
@@ -392,18 +401,20 @@ export function createMotionView() {
     const sel = h('select', { class: 'select select-sm', 'aria-label': '보정' },
       Object.entries(SMOOTH).map(([k, [t]]) => h('option', { value: k }, t)));
     sel.value = c.variants.some((v) => v.smooth === 'strong') ? 'off' : 'strong';
-    const ip = h('input', { type: 'checkbox' });
+    const tr = h('select', { class: 'select select-sm', 'aria-label': '수평 이동' },
+      TRAVEL.map(([k, t, tip]) => h('option', { value: k, title: tip }, t)));
+    const fl = h('input', { type: 'checkbox' });
     const hl = h('input', { type: 'checkbox' });
     const btn = h('button', { type: 'button', class: 'btn btn-sm' }, '내보내기');
     btn.addEventListener('click', safe(async () => {
       const res = await withBusy(btn, () => api(`/api/motion/clips/${encodeURIComponent(c.name)}/export`, {
-        method: 'POST', body: { smooth: sel.value, in_place: ip.checked, heels: hl.checked }, timeout: 330000,
+        method: 'POST', body: { smooth: sel.value, ...travelBody(tr.value), foot_lock: fl.checked, heels: hl.checked }, timeout: 330000,
       }));
       toast(`다시 내보냈습니다: ${res.message || c.name}`, 'success');
       loadClips();
     }));
     return h('details', { class: 'mo-export' }, h('summary', {}, '다른 보정으로 다시 내보내기 (몇 초)'),
-      h('div', { class: 'mo-export-row' }, sel, h('label', { class: 'check' }, ip, '제자리'), h('label', { class: 'check' }, hl, '힐 보정'), btn,
+      h('div', { class: 'mo-export-row' }, sel, tr, h('label', { class: 'check' }, fl, '발 고정'), h('label', { class: 'check' }, hl, '힐 보정'), btn,
         h('span', { class: 'field-note' }, '같은 보정은 덮어씁니다. 추정은 다시 하지 않습니다.')));
   }
   async function deleteClip(c) {
@@ -544,8 +555,13 @@ export function createMotionView() {
             <div class="field-note" data-ref="smoothNote"></div>
           </div>
           <div class="field">
-            <div data-ref="inPlaceSlot"></div>
-            <div class="field-note">카메라가 움직인 영상이나 게임용 제자리 클립에 켭니다. Unity의 Bake Into Pose로는 수평 이동이 없어지지 않습니다.</div>
+            <div class="field-label"><span class="label">수평 이동</span></div>
+            <div data-ref="travelSlot"></div>
+            <div class="field-note">카메라가 움직인 영상이나 게임용 제자리 클립은 제자리로. Unity의 Bake Into Pose로는 수평 이동이 없어지지 않습니다.</div>
+          </div>
+          <div class="field">
+            <div data-ref="footLockSlot"></div>
+            <div class="field-note">디딘 발이 미끄러지면 켭니다. 디딘 동안 발을 제자리에 고정합니다 (파일 이름에 _footlock).</div>
           </div>
           <div class="field">
             <div data-ref="heelsSlot"></div>
@@ -558,6 +574,11 @@ export function createMotionView() {
                 <div class="field-label"><label for="mo-det">사람 다시 찾기 간격 (프레임)</label>${tipIcon('motion_det_every')}</div>
                 <input type="number" id="mo-det" data-ref="det" min="0" max="120" step="1" value="8">
                 <div class="field-note">여러 명이 나오면 8(기본). 혼자 나오면 0(첫 프레임에서만 찾기)이 조금 빠릅니다. 다시 찾는 프레임은 약 9초 걸립니다.</div>
+              </div>
+              <div class="field">
+                <label for="mo-focal">카메라 초점 거리 (픽셀, 선택)</label>
+                <input type="number" id="mo-focal" data-ref="focal" min="50" max="100000" step="0.1" placeholder="비우면 takes.csv → SAM 기본값">
+                <div class="field-note">체커보드로 잰 값(<code>python -m motion.camera</code>)을 넣으면 몸 크기·거리 추정이 정확해집니다. 비우면 영상 옆 takes.csv의 focal_px, 그것도 없으면 화면 대각선을 씁니다.</div>
               </div>
             </div>
           </details>
@@ -646,11 +667,14 @@ export function createMotionView() {
     const opts = lsGet(OPTS_KEY, {}) || {};
     smooth = segPicker({ label: '떨림 보정', items: Object.entries(SMOOTH).map(([k, [t, d]]) => [k, t, d]), value: opts.smooth || 'light', onChange: () => { persist(); refresh(); } });
     $.smoothSlot.append(smooth.el);
-    inPlace = switchToggle({ id: 'mo-inplace', label: '제자리 (수평 이동 없애기)', value: !!opts.in_place, onChange: persist });
-    $.inPlaceSlot.append(inPlace.el);
+    travel = segPicker({ label: '수평 이동', items: TRAVEL, value: opts.travel || (opts.in_place ? 'inplace' : 'root'), onChange: persist });
+    $.travelSlot.append(travel.el);
+    footLock = switchToggle({ id: 'mo-footlock', label: '발 고정 (발 미끄러짐 없애기)', value: !!opts.foot_lock, onChange: persist });
+    $.footLockSlot.append(footLock.el);
     heels = switchToggle({ id: 'mo-heels', label: '힐 보정 (발 평평하게)', value: !!opts.heels, onChange: persist });
     $.heelsSlot.append(heels.el);
     if (opts.det !== undefined && opts.det !== '') $.det.value = opts.det;
+    if (opts.focal) $.focal.value = opts.focal;
     if (SOURCES.some(([v]) => v === opts.source)) $.source.value = opts.source;
     if (CHOREOS.some(([v]) => v === opts.choreo)) $.choreo.value = opts.choreo;
     guard = guardButton($.submit, $.reason);

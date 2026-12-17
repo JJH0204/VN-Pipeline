@@ -156,17 +156,37 @@ def test_motion_clip_lists_inplace_footlock_variants(tmp_path, monkeypatch):
     d.mkdir()
     for key, c in (("light", {}), ("light_inplace", {"in_place": True}), ("strong_inplace_footlock", {"in_place": True, "foot_lock": True}),
                    ("light_bogus", {})):
-        (d / f"walk_{key}.motion.json").write_text(json.dumps({"cleanup": dict(c, fps=30, frames=10), "license": {"level": "ok"}}))
+        (d / f"walk_{key}.motion.json").write_text(json.dumps({"cleanup": dict(c, fps=30, frames=10), "license": {"level": "ok"},
+                                                                "camera": {"focal_px": 1200.0, "source": "--focal-px"}}))
         (d / f"walk_{key}.fbx").write_bytes(b"x")
     (tmp_path / "reference_tpose.fbx").write_bytes(b"t")
     m = motion.Motion(None, None, None)
-    v = {x["key"]: x for x in m._clip(d)["variants"]}
+    clip = m._clip(d)
+    assert clip["camera"] == {"focal_px": 1200.0, "source": "--focal-px"}
+    v = {x["key"]: x for x in clip["variants"]}
     assert set(v) == {"light", "light_inplace", "strong_inplace_footlock"}
     assert v["strong_inplace_footlock"]["foot_lock"] and v["light_inplace"]["in_place"] and not v["light"]["in_place"]
     data, fname = asyncio.run(m.bundle("walk", "strong_inplace_footlock"))
     assert fname == "walk_strong_inplace_footlock_unity.zip" and data[:2] == b"PK"
     with pytest.raises(ApiError):
         asyncio.run(m.bundle("walk", "../x"))
+
+    # 다시 내보내기: 발 고정·둘 다(루트+제자리)를 motion.cli 인자로 넘긴다
+    (d / "source.json").write_text("{}")
+    (d / "frames").mkdir()
+    (d / "frames/f000000.npz").write_bytes(b"")
+    calls = []
+
+    async def fake_cli(args, timeout):
+        calls.append(args)
+        return 0, "ok", ""
+    monkeypatch.setattr(motion, "run_cli", fake_cli)
+    asyncio.run(m.export("walk", {"smooth": "light", "both": True, "in_place": True, "foot_lock": True}))
+    assert calls[-1] == ["export", "walk", "--smooth=light", "--both", "--foot-lock"]
+    asyncio.run(m.export("walk", {"smooth": "off", "in_place": True, "heels": True}))
+    assert calls[-1] == ["export", "walk", "--smooth=off", "--in-place", "--heels"]
+    with pytest.raises(ApiError):
+        asyncio.run(m.export("walk", {"foot_lock": "maybe"}))
 
 
 def test_mesh_lists_results_and_waits_for_other_jobs(tmp_path, monkeypatch):
@@ -189,3 +209,23 @@ def test_mesh_lists_results_and_waits_for_other_jobs(tmp_path, monkeypatch):
     monkeypatch.setattr(m, "available", lambda: True)
     with pytest.raises(ApiError, match="이미지·모션 작업"):
         asyncio.run(m.make(None))
+
+
+def test_motion_run_passes_focal_footlock_both(tmp_path, monkeypatch):
+    """모션 만들기: 초점 거리·발 고정·둘 다를 motion.cli run 인자로 넘긴다"""
+    from studio import motion
+    from studio.common import ApiError
+    monkeypatch.setattr(motion, "OUT", tmp_path / "motion")
+    monkeypatch.setattr(motion, "UPLOADS", tmp_path)
+    uid = "u20261217_120000_abcdef.mp4"
+    (tmp_path / uid).write_bytes(b"v")
+    m = motion.Motion(None, None, None)
+    m.state = None
+    body = {"upload": uid, "name": "walk", "source": "own", "choreo": "own", "source_note": "직접 촬영", "choreo_note": "걷기", "focal_px": 1234.5, "both": True, "foot_lock": True}
+    args, st = m._run_args(body)
+    assert "--focal-px=1234.5" in args and "--both" in args and "--foot-lock" in args and "--in-place" not in args
+    assert st["options"]["focal_px"] == 1234.5 and st["options"]["both"]
+    args, _ = m._run_args(dict(body, focal_px="", both=False, foot_lock=False))
+    assert not any(a.startswith(("--focal-px", "--both", "--foot-lock")) for a in args)
+    with pytest.raises(ApiError):
+        m._run_args(dict(body, focal_px=-3))
