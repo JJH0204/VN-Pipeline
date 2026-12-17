@@ -187,7 +187,7 @@
 
 **구현 결과 (2026-11-15, 브랜치 `feat/motion`, 오케스트레이터가 0단계 시험 코드를 옮김).** 아래 원래 계획과 다른 점만 적는다.
 - 실행: `scripts/motion.sh run <영상> <이름> --source … --choreo … [--start 초 --duration 초 --pick x,y --smooth light|strong|off --in-place]`, 보정만 바꿀 때 `scripts/motion.sh export <이름> --smooth strong`(추정 없이 3초). 결과는 `output/motion/<이름>/`(`src.mp4`, `guide_audio.wav`, `frames/`, `source.json`, `<이름>_<보정>.bvh/.fbx/.motion.json`)와 `output/motion/reference_tpose.fbx`.
-- `run`·`export`의 `--no-collapse-filter`는 기본 활성인 무너진 프레임 대체를 끈다 (원본 `frames/*.npz`는 바꾸지 않음).
+- `run`·`export`의 `--no-collapse-filter`는 기본 활성인 무너진 프레임 대체를 끈다 (원본 `frames/*.npz`는 바꾸지 않음). 대체 기준: 카메라 거리가 비유한·0 이하, 사람 상자 넓이 0, 또는 약 1초 중앙값의 1.5배 초과·1/1.5 미만(정상 클립 9개는 최대 1.19배, 오너 punch의 무너짐 시작 프레임은 1.9배라 2배 기준에서 놓쳤다, 2026-12-17).
 - 파일: `motion/estimate.py`(SAM 3D Body, `--pick`·IoU 추적), `motion/bvh.py`(리타겟·평활 프리셋·바닥·BVH 쓰기), `motion/provenance.py`(등급·손 등급), `motion/cli.py`, `scripts/motion.sh`, `scripts/blender/bvh_to_fbx.py`, `config/motion_licenses.json`, `motion/requirements.lock`·`motion/sam3d-apple-silicon.patch`(환경 재현용), `tests/motion/test_motion.py`.
 - 평활 프리셋: `light`(5프레임 중앙값 + 가우시안 0.75프레임, 기본) / `strong`(1.5프레임) / `off`. 손가락은 2배. One-Euro 대신 0단계에서 검증한 방식을 썼다.
 - 환경은 `envs/motion`을 새로 만들지 않고 0단계의 `envs/sam3d`를 쓴다. 모델 소스(sam-3d-body, MHR, MoGe, dinov3)는 `envs/src/`로 옮겼다(MoGe·MHR은 이 경로를 가리키는 편집 설치).

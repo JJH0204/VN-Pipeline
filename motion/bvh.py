@@ -16,6 +16,9 @@ MHR = Path(__file__).resolve().parent.parent / "models/motion/mhr-assets/assets/
 # light keeps more of fast hand motion (strong cut a 3.3 Hz hand wave to 40%).
 SMOOTH = {"off": 0, "light": 0.75, "strong": 1.5}
 FINGERS = np.r_[43:65, 79:101]  # MHR r/l pinky0 .. thumb_null
+# Camera distance vs its ~1 s median: normal clips stay within 1.19x (9 dance/walk clips), a collapse starts at
+# 1.9x (owner punch f402) and runs to 1e11, so 1.5x catches the onset frame too.
+DISTANCE_RATIO = 1.5
 
 
 # name, parent, MHR joint for the position, MHR joint for the rotation, MHR joint for the End Site (leaf only)
@@ -165,7 +168,7 @@ def filter_collapsed(Z, fps):
         local = distance[start:start + window][valid[start:start + window]]
         if valid[i] and len(local):
             median = np.median(local)
-            spike[i] = distance[i] > 2 * median or distance[i] < median / 2
+            spike[i] = distance[i] > DISTANCE_RATIO * median or distance[i] < median / DISTANCE_RATIO
     reasons = {"invalid_camera_distance": invalid, "degenerate_bbox": degenerate, "camera_distance_outlier": spike}
     bad = invalid | degenerate | spike
     good = np.flatnonzero(~bad)
@@ -184,7 +187,7 @@ def filter_collapsed(Z, fps):
         ranges.extend({"reason": reason, "frames": [int(a), int(b - 1)],
                        "seconds": [round(a / fps, 3), round((b - 1) / fps, 3)]} for a, b in bounds)
     return filled, {"enabled": True, "count": int(bad.sum()), "ranges": ranges,
-                    "threshold": {"window_seconds": window / fps, "distance_ratio": 2.0}}
+                    "threshold": {"window_seconds": window / fps, "distance_ratio": DISTANCE_RATIO}}
 
 
 def convert(frames, out, fps, smooth_preset="light", in_place=False, heels=False, data=None):

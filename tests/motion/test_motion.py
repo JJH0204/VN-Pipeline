@@ -71,6 +71,14 @@ def test_collapsed_frames():
     assert clean[100] is frames[99] and clean[179] is frames[178]
 
 
+def test_collapse_onset_frame():  # owner punch f402: the first collapsing frame is only 1.9x the median distance
+    d = np.full(120, 0.78)
+    d[60:66] = [1.49, 3.2, 5.8, 5.8, 6.2, 5.4]
+    frames = [{"pred_cam_t": [0, 0, z], "bbox": [0, 0, 1, 1]} for z in d]
+    clean, report = bvh.filter_collapsed(frames, 30)
+    assert report["count"] == 6 and all(clean[i] is frames[59] for i in range(60, 66))
+
+
 def test_convert_rest_pose_frames(tmp_path):
     for i in range(5):  # the MHR mean body in its rest pose, 5 m in front of the camera
         np.savez(tmp_path / f"f{i:06d}.npz", shape_params=np.zeros(45), mhr_model_params=np.zeros(204),
