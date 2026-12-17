@@ -39,7 +39,6 @@ markupsafe==3.0.4
 matplotlib==3.11.2
 mdurl==0.1.2
 -e file:///Volumes/T7/VN-Pipeline/spikes/sam3d/src/MHR
--e file:///Volumes/T7/VN-Pipeline/spikes/sam3d/src/MoGe
 mpmath==1.3.0
 multidict==7.2.1
 networkx==3.7
@@ -87,7 +86,6 @@ trimesh==4.12.2
 truststore==0.10.5
 typing-extensions==4.16.0
 tzdata==2026.6
-utils3d-moge @ git+https://github.com/EasternJournalist/utils3d-moge.git@62f09d58509485564e24d5d9f6aac9ee9ebc0c37
 wheel==0.48.0
 yacs==0.1.8
 yarl==1.25.1

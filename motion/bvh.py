@@ -8,7 +8,7 @@ import functools, glob, os
 from pathlib import Path
 
 import numpy as np, roma, torch
-from scipy.ndimage import gaussian_filter1d, median_filter, minimum_filter1d
+from scipy.ndimage import gaussian_filter1d, maximum_filter1d, median_filter, minimum_filter1d
 from scipy.spatial.transform import Rotation
 
 MHR = Path(__file__).resolve().parent.parent / "models/motion/mhr-assets/assets/mhr_model.pt"
@@ -103,14 +103,21 @@ def smooth(D, root, sigma):
     return D, gaussian_filter1d(median_filter(root, size=(5, 1), mode="nearest"), sigma, axis=0, mode="nearest")
 
 
-def _contacts(W, hip):
-    """The 4 foot contact points (left heel, left ball, right heel, right ball; heel = MHR subtalar on the Foot bone,
-    ball = ToeBase) on the exported skeleton, (T, 4, 3)."""
-    P0, _, R, pos, _ = rest()
+def _fk(W, hip):
+    """World position of every bone's head on the exported skeleton, (T, bones, 3)."""
+    pos = rest()[3]
     X = np.zeros((len(W), len(BONES), 3))
     for k in range(len(BONES)):
         pk = PARENT[k]
         X[:, k] = hip if pk < 0 else X[:, pk] + W[:, pk] @ (pos[k] - pos[pk])
+    return X
+
+
+def _contacts(W, hip):
+    """The 4 foot contact points (left heel, left ball, right heel, right ball; heel = MHR subtalar on the Foot bone,
+    ball = ToeBase) on the exported skeleton, (T, 4, 3)."""
+    P0, _, R, _, _ = rest()
+    X = _fk(W, hip)
     out = []
     for S, leg in (("Left", 2), ("Right", 18)):
         f = NAMES.index(f"{S}Foot")
@@ -140,6 +147,85 @@ def flat_feet(W, hip, fps):
         W[:, f] = Rotation.from_rotvec(axis / np.linalg.norm(axis, axis=1, keepdims=True) * a).as_matrix() @ W[:, f]
         out.append(round(np.degrees(a), 1))
     return W, out
+
+
+def _runs(m):  # [(start, end)) of the True runs in a bool array
+    e = np.flatnonzero(np.diff(np.r_[0, m.astype(int), 0]))
+    return list(zip(e[::2], e[1::2]))
+
+
+def _turn(a, b):  # smallest rotations taking vectors a to b, (T, 3) -> (T, 3, 3)
+    a, b = a / np.linalg.norm(a, axis=1, keepdims=True), b / np.linalg.norm(b, axis=1, keepdims=True)
+    ax = np.cross(a, b)
+    s = np.linalg.norm(ax, axis=1)
+    return Rotation.from_rotvec(ax / np.maximum(s, 1e-12)[:, None] * np.arctan2(s, (a * b).sum(1))[:, None]).as_matrix()
+
+
+def lock_feet(W, hip, fps):
+    """Pin planted feet (foot skate). -> W, hip, stats. A foot is planted while its weight-bearing point is within 3 cm
+    of the floor (its T-pose height) and moves under 0.4 m/s for at least ~0.13 s. The weight-bearing point is the heel,
+    or the ball once the heel is 1.5 cm above it (the foot rolls over the ball); that point stays on its spot, and a
+    point taking over the weight mid-plant keeps the spot it has at the switch.
+    The foot keeps its world rotation and moves as a whole so that point sits on the spot; the correction fades in and
+    out over ~0.13 s. Where the ankle is then out of the leg's reach the hips come down just enough (smoothed) instead
+    of snapping the knee straight. UpLeg and Leg turn by the smallest rotations that put knee and ankle on target, the
+    knee in its own bend plane; no other bone changes."""
+    W, hip = W.copy(), hip.copy()
+    C = _contacts(W, hip)
+    h = C[..., 1] - _contacts(np.repeat(np.eye(3)[None, None], len(BONES), 1), [[0, rest()[0][1, 1], 0]])[..., 1]
+    v = np.linalg.norm(np.gradient(C, axis=0), axis=-1) * fps
+    T, n, t = len(W), max(2, round(0.13 * fps)), np.arange(len(W))
+    X, pos = _fk(W, hip), rest()[3]
+    legs, stats = [], {"plants": 0}
+    for i, S in enumerate(("Left", "Right")):
+        u, l, f = (NAMES.index(S + b) for b in ("UpLeg", "Leg", "Foot"))
+        ball = h[:, 2 * i] - h[:, 2 * i + 1] > 0.015
+        p = np.where(ball, 2 * i + 1, 2 * i)  # weight-bearing contact point per frame
+        on = (h[t, p] < 0.03) & (v[t, p] < 0.4)
+        off, w = np.zeros((T, 3)), np.zeros(T)
+        for a, b in _runs(on):
+            if b - a < n:
+                continue
+            stats["plants"] += 1
+            cuts = [a, *(a + 1 + np.flatnonzero(ball[a + 1:b] != ball[a:b - 1])), b]
+            for s_, e in zip(cuts, cuts[1:]):  # a point taking over the weight keeps the spot it has at the switch
+                P = C[np.arange(s_, e), p[s_:e]]
+                off[s_:e] = (P.mean(0) if s_ == a else C[s_, p[s_]] + off[s_ - 1]) - P
+            w[a:b] = 1
+            for k in range(1, n + 1):  # fade out around the plant, holding the correction of its edge frame
+                for s_, e in ((a - k, a), (b - 1 + k, b - 1)):
+                    if 0 <= s_ < T and w[s_] < 1 - k / (n + 1):
+                        w[s_], off[s_] = 1 - k / (n + 1), off[e]
+        legs.append((u, l, f, X[:, f] + off * w[:, None], w > 0))
+    # hips down where a target is out of reach: the drop that brings the hip joint back within reach of it
+    drop = np.zeros(T)
+    for u, l, f, tg, sel in legs:
+        reach = 0.995 * (np.linalg.norm(pos[l] - pos[u]) + np.linalg.norm(pos[f] - pos[l]))
+        d = tg - X[:, u]
+        r = np.linalg.norm(d[:, [0, 2]], axis=1)
+        need = -d[:, 1] - np.sqrt(np.maximum(reach ** 2 - r ** 2, 0))
+        drop = np.maximum(drop, np.where(sel & (np.linalg.norm(d, axis=1) > reach), need, 0))
+    drop = gaussian_filter1d(maximum_filter1d(drop, 2 * n + 1, mode="nearest"), n / 2, mode="nearest")
+    hip[:, 1] -= drop
+    X = _fk(W, hip)
+    stats["hip_drop_cm_max"], stats["clamped_frames"] = round(float(drop.max()) * 100, 1), 0
+    for u, l, f, tg, sel in legs:
+        l1, l2 = np.linalg.norm(pos[l] - pos[u]), np.linalg.norm(pos[f] - pos[l])
+        H, K = X[:, u], X[:, l]
+        d = np.linalg.norm(tg - H, axis=1)
+        dc = np.clip(d, abs(l1 - l2) + 1e-4, (l1 + l2) * 0.999)
+        stats["clamped_frames"] += int((sel & (dc != d)).sum())
+        tg = H + (tg - H) / d[:, None] * dc[:, None]
+        axis = (tg - H) / dc[:, None]
+        pole = W[:, u] @ [0, 0, 1]  # the knee bends towards the front of the thigh (a geometric pole flips near straight)
+        pole -= (pole * axis).sum(1, keepdims=True) * axis
+        pole /= np.linalg.norm(pole, axis=1, keepdims=True)
+        x = (l1 ** 2 - l2 ** 2 + dc ** 2) / (2 * dc)
+        K2 = H + axis * x[:, None] + pole * np.sqrt(np.maximum(l1 ** 2 - x ** 2, 0))[:, None]
+        W[sel, u] = _turn(K - H, K2 - H)[sel] @ W[sel, u]
+        K1 = H + W[:, u] @ (pos[l] - pos[u])
+        W[sel, l] = _turn(K1 + W[:, l] @ (pos[f] - pos[l]) - K1, tg - K1)[sel] @ W[sel, l]
+    return W, hip, stats
 
 
 def load_frames(frames):
@@ -190,10 +276,10 @@ def filter_collapsed(Z, fps):
                     "threshold": {"window_seconds": window / fps, "distance_ratio": DISTANCE_RATIO}}
 
 
-def convert(frames, out, fps, smooth_preset="light", in_place=False, heels=False, data=None):
+def convert(frames, out, fps, smooth_preset="light", in_place=False, heels=False, data=None, foot_lock=False):
     """npz frames -> BVH. Root: hips position from the camera translation (x, z relative to the first frame, y
     absolute), so travel is real only with a fixed camera; in_place drops horizontal travel; heels flattens the feet
-    of a dancer in high heels (flat_feet)."""
+    of a dancer in high heels (flat_feet); foot_lock pins planted feet (lock_feet)."""
     P0, G0, R, pos, ends = rest()
     Z = filter_collapsed(load_frames(frames), fps)[0] if data is None else data
     P, G = mhr(*(np.stack([z[k] for z in Z]) for k in ("shape_params", "mhr_model_params", "expr_params")))
@@ -212,6 +298,9 @@ def convert(frames, out, fps, smooth_preset="light", in_place=False, heels=False
     # it, short hops stay in the air, slow drift (camera errors) goes away.
     c = (_contacts(W, root) - _contacts(np.repeat(np.eye(3)[None, None], len(BONES), 1), [[0, P0[1, 1], 0]]))[..., 1].min(1)
     root[:, 1] -= gaussian_filter1d(minimum_filter1d(c, max(1, round(fps)), mode="nearest"), fps / 4, mode="nearest")
+    if foot_lock:
+        W, root, st = lock_feet(W, root, fps)
+        print(f"발 고정: 디딤 {st['plants']}번, 엉덩이 최대 {st['hip_drop_cm_max']} cm 내림, 다리 길이로 자른 프레임 {st['clamped_frames']}", flush=True)
     write(out, root, W, fps)
     return len(Z)
 
