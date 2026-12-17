@@ -266,6 +266,7 @@
 - 새 파일: `scripts/blender/import_to_bvh.py`
 - 수정 파일: `studio/motion.py`, `views/motion.js`
 - 담당: Copilot `gpt-6.1-terra` · Orca · Mac
+- **상태 (2026-12-17, 브랜치 `JJH0204/vn-studio-phase-2`)**: 구현함. `scripts/motion.sh import|text`, Studio 「파일 가져오기」·「글로 만들기(🟡 시안용, 판매용 모드에서 숨김·거부)」. 결과는 `이름_off.{bvh,fbx,motion.json}`(추정 프레임 없음). 이름표: Mixamo 접두사, MoMask(`LeftToe`), Unreal 마네킹. Z-up 뼈대는 Y-up으로 돌리고 cm는 m로. 시험: `tests/motion/test_motion_import.py`(표준 골격 → Mixamo식 FBX → 가져오기, 관절 위치 1 mm 이내). **Unity 임포트는 미확인.**
 
 ### 4단계 — Unity로 넘기기와 영상 제작
 

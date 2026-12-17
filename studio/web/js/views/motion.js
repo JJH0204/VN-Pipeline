@@ -4,7 +4,7 @@
 import { h, refs, lsGet, lsSet, fmtDuration, fmtClock, fmtBytes, roundEta, encodePath } from '../util.js';
 import { tipIcon, helpLink, toast, withBusy, confirmDialog, openModal, badge, emptyState, safe, guardButton, spinner } from '../ui.js';
 import { api } from '../api.js';
-import { on, store } from '../store.js';
+import { on, store, saleMode } from '../store.js';
 import { segPicker, switchToggle } from './pixel.js';
 
 const OPTS_KEY = 'vn.motion.opts';
@@ -24,6 +24,7 @@ const HANDS = {
   C: ['손 C', 'bad', '전신 원거리 샷·뒷줄 댄서·1차 시안에만 쓰세요'],
 };
 const STAGES = ['대기', '자르기', '모델 불러오기', '추정', 'FBX 변환'];
+const TEXT_STAGES = ['대기', '모델 불러오기', '가져오기', 'FBX 변환']; // 글로 만들기 (motion/cli.py text)
 const STATUS = { waiting: ['대기 중', 'info'], running: ['만드는 중', 'accent'], done: ['완료', 'ok'], error: ['실패', 'bad'], cancelled: ['취소됨', 'muted'] };
 
 const tc = (sec) => `${Math.floor(sec / 60)}:${(sec % 60).toFixed(1).padStart(4, '0')}`; // 1:05.3
@@ -205,6 +206,53 @@ export function createMotionView() {
     toast(`모션 작업을 시작했습니다: ${res.run.name}`, 'success');
   }
 
+  function freeName(el) {
+    const v = el.value.trim();
+    const ok = NAME_RE.test(v) && !clips.some((c) => c.name === v);
+    if (!ok) {
+      el.focus();
+      toast(v ? '클립 이름은 글자·숫자·_ . - 만, 이미 있는 이름은 안 됩니다.' : '클립 이름을 적으세요.', 'warn');
+    }
+    return ok && v;
+  }
+  async function submitText() {
+    const prompt = $.tprompt.value.trim();
+    if (!prompt) return toast('만들 동작을 영어 문장으로 적으세요.', 'warn');
+    const name = freeName($.tname);
+    if (!name) return;
+    const body = { prompt, name, seconds: Number($.tsec.value) || 0, seed: Math.max(0, Math.round(Number($.tseed.value) || 0)) };
+    const res = await withBusy($.tsubmit, () => api('/api/motion/text', { method: 'POST', body }).catch(() => null));
+    if (!res) return;
+    dismissed = '';
+    store.motion = res.run;
+    renderRun();
+    toast(`글로 만들기를 시작했습니다: ${name}`, 'success');
+  }
+  async function submitImport() {
+    const file = $.ifile.files[0];
+    if (!file) return toast('FBX·BVH 파일을 고르세요.', 'warn');
+    for (const [el, msg] of [[$.isource, '파일 출처를 고르세요.'], [$.isnote, '출처 설명(사이트·약관·링크)을 적으세요.'],
+      [$.ichoreo, '안무의 출처를 고르세요.'], [$.icnote, '안무·동작 이름을 적으세요.']]) {
+      if (!el.value.trim()) {
+        el.focus();
+        return toast(msg, 'warn');
+      }
+    }
+    const name = freeName($.iname);
+    if (!name) return;
+    const fd = new FormData();
+    for (const [k, el] of [['name', $.iname], ['source', $.isource], ['source_note', $.isnote], ['choreo', $.ichoreo], ['choreo_note', $.icnote]]) {
+      fd.append(k, el.value.trim());
+    }
+    fd.append('file', file);
+    const res = await withBusy($.isubmit, () => api('/api/motion/import', { method: 'POST', body: fd, timeout: 330000 }).catch(() => null));
+    if (!res) return;
+    toast(`가져왔습니다: ${res.message || name}`, 'success');
+    $.ifile.value = '';
+    $.iname.value = '';
+    loadClips();
+  }
+
   // ---------------------------------------------------------------- 진행 카드
   function renderRun() {
     const st = store.motion;
@@ -213,11 +261,13 @@ export function createMotionView() {
     if (!st || dismissed === st.id) return;
     const active = st.status === 'waiting' || st.status === 'running';
     const [label, kind] = STATUS[st.status] || [st.status, 'muted'];
-    const cur = STAGES.indexOf(st.stage);
-    const stages = h('ol', { class: 'mo-stages' }, STAGES.map((s, i) => h('li', {
+    const list = st.kind === 'text' ? TEXT_STAGES : STAGES;
+    const cur = list.indexOf(st.stage);
+    const stages = h('ol', { class: 'mo-stages' }, list.map((s, i) => h('li', {
       class: st.status === 'done' || i < cur ? 'is-done' : i === cur ? 'is-cur' : '',
     }, s === '추정' && st.frames ? `추정 ${st.frame}/${st.frames}` : s)));
-    const pct = st.status === 'done' || st.stage === 'FBX 변환' ? 100 : st.frames ? (100 * st.frame) / st.frames : 0;
+    const pct = st.status === 'done' || st.stage === 'FBX 변환' ? 100 : st.kind === 'text' ? (100 * Math.max(0, cur)) / list.length
+      : st.frames ? (100 * st.frame) / st.frames : 0;
     const time = h('div', { class: 'mo-run-time' });
     const actions = h('div', { class: 'mo-actions' });
     if (active) {
@@ -306,9 +356,11 @@ export function createMotionView() {
       h('strong', { class: 'mo-clip-name' }, c.name),
       busy ? badge('만드는 중', 'accent') : c.incomplete ? badge('미완성', 'muted', '추정이 끝나지 않았습니다 (취소·실패·Studio 종료)') : null,
       lv ? badge(lv[0], lv[1], (c.license.reasons || []).join('\n')) : null,
+      c.tool === 'momask' ? badge('시안용', 'warn', 'MoMask 글→모션: 학습 데이터(AMASS)가 비상업이라 판매용 결과물에 쓰지 마세요') : null,
+      c.tool === 'import' ? badge('가져온 파일', 'muted') : null,
       hd ? badge(hd[0], hd[1], handTip) : null);
     const meta = v0 ? `${v0.frames}프레임 · ${(v0.frames / v0.fps).toFixed(1)}초 · ${v0.fps}fps${c.created ? ` · ${c.created}` : ''}` : '';
-    const body = [head, meta ? h('div', { class: 'mo-clip-meta' }, meta) : null];
+    const body = [head, meta ? h('div', { class: 'mo-clip-meta' }, meta) : null, c.prompt ? h('div', { class: 'mo-clip-meta' }, `“${c.prompt}”`) : null];
     if (lv || hd) {
       body.push(h('details', { class: 'mo-why' }, h('summary', {}, '출처·손 등급 보기'),
         h('ul', {}, (c.license?.reasons || []).map((r) => h('li', {}, r)), hd ? h('li', {}, `손 등급 ${c.hands.grade}: ${handTip}`) : null)));
@@ -318,7 +370,7 @@ export function createMotionView() {
         c.variants.map((v) => h('span', { class: 'chip chip-sm' }, SMOOTH[v.smooth][0].replace(' (기본)', '') + (v.in_place ? ' · 제자리' : '') + (v.heels ? ' · 힐 보정' : '')))));
     }
     const actions = h('div', { class: 'mo-actions' });
-    if (c.src_url && c.variants.some((v) => v.fbx_url)) {
+    if (c.variants.some((v) => v.fbx_url)) {
       actions.append(h('button', { type: 'button', class: 'btn btn-sm btn-primary', onclick: () => openPreview(c) }, '미리보기'));
     }
     for (const v of c.variants) {
@@ -332,7 +384,7 @@ export function createMotionView() {
     }
     actions.append(h('button', { type: 'button', class: 'btn btn-sm btn-danger-ghost', disabled: busy, onclick: safe(() => deleteClip(c)) }, '삭제'));
     body.push(actions);
-    if (c.variants.length && !busy) body.push(exportRow(c));
+    if (c.variants.length && !busy && c.frames_url) body.push(exportRow(c)); // 가져온·글로 만든 클립은 추정 프레임이 없다
     return h('article', { class: 'mo-clip' }, body);
   }
   function exportRow(c) {
@@ -374,6 +426,7 @@ export function createMotionView() {
     let lastT = -1;
     let lastFrame = -1;
     const video = h('video', { class: 'mo-pv-video', src: c.src_url, controls: true, muted: true, playsinline: true, preload: 'auto' });
+    let clock = null; // 원본 영상이 없는 클립(가져오기·글로 만들기): 3D가 혼자 반복 재생 {t0, dur}
     const over = h('img', { class: 'mo-pv-over', alt: '추적 오버레이', hidden: true });
     const box3d = h('div', { class: 'mo-pv-3d' }, spinner('3D 불러오는 중…'));
     const overOn = h('input', { type: 'checkbox' });
@@ -381,9 +434,10 @@ export function createMotionView() {
       withFbx.map((v) => h('option', { value: v.smooth }, SMOOTH[v.smooth][0] + (v.in_place ? ' · 제자리' : '') + (v.heels ? ' · 힐 보정' : ''))));
     sel.hidden = withFbx.length < 2;
     const body = h('div', {},
-      h('div', { class: 'mo-pv' }, h('div', { class: 'mo-pv-src' }, video, over), box3d),
-      h('div', { class: 'mo-pv-bar' }, sel, h('label', { class: 'check' }, overOn, '추적 오버레이 (추정한 몸을 원본에 겹친 그림)'),
-        h('span', { class: 'field-note' }, '오른쪽 3D는 왼쪽 영상의 시간을 따라갑니다(재생·멈춤·이동). 3D는 끌어서 돌려 볼 수 있습니다.')));
+      h('div', { class: 'mo-pv' }, c.src_url ? h('div', { class: 'mo-pv-src' }, video, over) : null, box3d),
+      h('div', { class: 'mo-pv-bar' }, sel, c.frames_url ? h('label', { class: 'check' }, overOn, '추적 오버레이 (추정한 몸을 원본에 겹친 그림)') : null,
+        h('span', { class: 'field-note' }, c.src_url ? '오른쪽 3D는 왼쪽 영상의 시간을 따라갑니다(재생·멈춤·이동). 3D는 끌어서 돌려 볼 수 있습니다.'
+          : '원본 영상이 없는 클립이라 3D만 반복 재생합니다. 끌어서 돌려 볼 수 있습니다.')));
     const modal = openModal({
       title: `미리보기 — ${c.name}`, body, size: 'xl', className: 'mo-preview-modal',
       onClose: () => {
@@ -396,7 +450,7 @@ export function createMotionView() {
     });
     function loop() {
       if (closed) return;
-      const t = video.currentTime;
+      const t = clock ? ((performance.now() / 1000 - clock.t0) % clock.dur) : video.currentTime;
       if (t !== lastT) {
         lastT = t;
         if (player) player.setTime(t);
@@ -417,8 +471,9 @@ export function createMotionView() {
         if (closed) return;
         const p = await mod.createMotionPlayer(box3d);
         box3d.querySelector('.loading-row')?.remove();
-        await p.load(variant.fbx_url);
+        const info = await p.load(variant.fbx_url);
         if (closed) return p.dispose();
+        if (!c.src_url) clock = { t0: performance.now() / 1000, dur: Math.max(0.1, info.duration) };
         player = p;
         lastT = -1;
       } catch (e) {
@@ -546,6 +601,37 @@ export function createMotionView() {
         </form>
         <div class="gen-side">
           <div data-ref="runSlot"></div>
+          <section class="panel" data-ref="textPanel" hidden>
+            <div class="panel-head"><h3 class="panel-title">글로 만들기 ${badge('🟡 시안용', 'warn').outerHTML}</h3></div>
+            <div class="field-note">MoMask(글→모션)는 코드는 MIT지만 학습 데이터(AMASS)가 비상업이라 <b>시안용</b>입니다. 판매용 결과물에는
+              직접 촬영 영상이나 라이선스를 확인한 파일을 쓰세요. 22관절(손가락·얼굴 없음), 최대 9.8초, 영어 문장만 알아듣습니다.</div>
+            <div class="field"><label for="mo-tprompt">동작 (영어)</label>
+              <input type="text" id="mo-tprompt" data-ref="tprompt" maxlength="300" placeholder="예: a person walks forward and waves with the right hand."></div>
+            <div class="mo-row">
+              <div class="field"><label for="mo-tsec">길이 (초, 0 = 자동)</label><input type="number" id="mo-tsec" data-ref="tsec" min="0" max="9.8" step="0.2" value="0"></div>
+              <div class="field"><label for="mo-tseed">시드</label><input type="number" id="mo-tseed" data-ref="tseed" min="0" step="1" value="1"></div>
+            </div>
+            <div class="field"><label for="mo-tname">클립 이름</label>
+              <input type="text" id="mo-tname" data-ref="tname" maxlength="60" spellcheck="false" autocapitalize="off" placeholder="예: draft_wave"></div>
+            <button type="button" class="btn btn-primary" data-ref="tsubmit">시안 만들기 (약 30초)</button>
+          </section>
+          <section class="panel">
+            <div class="panel-head"><h3 class="panel-title">파일 가져오기 (FBX·BVH)</h3></div>
+            <div class="field-note">Mixamo·Rokoko·모션 라이브러리의 FBX·BVH를 이 파이프라인의 뼈 이름으로 바꿔 Unity용 FBX로 만듭니다(수 초).
+              Y-up·cm 단위도 맞춥니다. 출처 등급은 아래에서 고른 출처로 정합니다.</div>
+            <div class="field"><label for="mo-ifile">파일</label><input type="file" id="mo-ifile" data-ref="ifile" accept=".fbx,.bvh"></div>
+            <div class="field"><label for="mo-isource">파일 출처</label>
+              <select id="mo-isource" class="select" data-ref="isource"><option value="">고르세요</option>${options(SOURCES)}</select></div>
+            <div class="field"><label for="mo-isnote">출처 설명 (사이트·약관·링크)</label>
+              <input type="text" id="mo-isnote" data-ref="isnote" maxlength="300" placeholder="예: Mixamo (Adobe 약관: 게임·영상 상업 이용 가능)"></div>
+            <div class="field"><label for="mo-ichoreo">안무</label>
+              <select id="mo-ichoreo" class="select" data-ref="ichoreo"><option value="">고르세요</option>${options(CHOREOS)}</select></div>
+            <div class="field"><label for="mo-icnote">안무·동작 이름</label>
+              <input type="text" id="mo-icnote" data-ref="icnote" maxlength="300" placeholder="예: 걷기"></div>
+            <div class="field"><label for="mo-iname">클립 이름</label>
+              <input type="text" id="mo-iname" data-ref="iname" maxlength="60" spellcheck="false" autocapitalize="off" placeholder="예: mixamo_walk"></div>
+            <button type="button" class="btn" data-ref="isubmit">가져오기</button>
+          </section>
           <section class="panel">
             <div class="panel-head">
               <h3 class="panel-title">모션 클립</h3>
@@ -611,6 +697,11 @@ export function createMotionView() {
       safe(submit)();
     });
     $.refresh.addEventListener('click', loadClips);
+    $.tsubmit.addEventListener('click', safe(submitText));
+    $.isubmit.addEventListener('click', safe(submitImport));
+    const showText = () => { $.textPanel.hidden = saleMode(); }; // 판매용 모드에서는 숨김 (서버도 거부)
+    showText();
+    on('settings', showText);
 
     on('motion', (st, prev) => {
       renderRun();

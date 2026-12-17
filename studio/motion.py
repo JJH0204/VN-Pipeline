@@ -21,7 +21,10 @@ import time
 import zipfile
 from collections import deque
 
+from vnlib import config
+
 from .comfy_link import ComfyError
+from .downloads import safe_filename
 from .common import (DATA_DIR, OUTPUT_DIR, ROOT, ApiError, file_url, log, rel_posix, safe_path, to_bool,
                      to_number, to_text)
 
@@ -32,13 +35,17 @@ KEEP_UPLOADS = 5
 MAX_UPLOAD = 16 * 1024 ** 3
 CHUNK = 1024 * 1024
 VIDEO_EXTS = (".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi")
+CLIP_EXTS = (".fbx", ".bvh")  # 가져오기 (Mixamo·Rokoko·라이브러리)
+MAX_CLIP = 512 * 1024 ** 2
 NAME_RE = re.compile(r"\w[\w.-]{0,59}")  # motion/cli.py name()과 같은 규칙 + 길이 제한 (폴더 이름)
 UPLOAD_RE = re.compile(r"u\d{8}_\d{6}_[0-9a-f]{6}\.[a-z0-9]{2,4}")
 SOURCES = ("own", "ai_video", "third_party", "library", "service", "unknown")  # = motion/provenance.py SOURCE
 CHOREOS = ("own", "none", "third_party")                                        # = motion/provenance.py CHOREO
 SMOOTHS = ("light", "strong", "off")                                            # = motion/bvh.py SMOOTH
 # 이 Mac 실측 (M4 Pro): 모델 불러오기 ≈15초, 프레임당 2.3초, 사람 다시 찾는 프레임 9초, 자르기+FBX 변환 ≈15초
-TIMING = {"load": 15, "per_frame": 2.3, "per_detect": 9, "export": 15}
+TIMING = {"load": 15, "per_frame": 2.3, "per_detect": 9, "export": 15, "text": 35}  # text: MoMask 1개 + 변환 (CPU)
+SALE_REFUSED = ("판매용 모드에서는 글로 만들기(MoMask)를 쓸 수 없습니다. 학습 데이터(AMASS)가 비상업이라 시안용입니다. "
+                "시안을 만들려면 모델·LoRA 탭 › 전역 설정에서 판매용 모드를 끄세요.")
 FRAME_RE = re.compile(r"^f(\d{6}) ")
 STAGE_RE = re.compile(r"^단계: (.+)$")
 LOG_TAIL = 40
@@ -101,7 +108,7 @@ def readme(stem, meta):
     return f"""{stem} — VN Studio 모션 클립 (Unity용 묶음)
 
 들어 있는 파일
-- {stem}.fbx: 애니메이션 (Humanoid, Mixamo식 뼈 이름, 손가락 포함)
+- {stem}.fbx: 애니메이션 (Humanoid, Mixamo식 뼈 이름, 손가락은 원본에 있을 때만)
 - {stem}.motion.json: 출처·등급·손 등급. FBX 옆에 같이 두세요 (영상을 만들 때 확인).
 - guide_audio.wav: 원본 소리 (있을 때). Timeline 타이밍 맞추기용이며, 음원 권리는 따로입니다.
 - reference_tpose.fbx: 기준 T자세. 아바타를 만들 때 한 번만 쓰면 됩니다.
@@ -245,16 +252,17 @@ class Motion:
             os.unlink(tmp)
 
     # ------------------------------------------------------------------ 실행
-    def _run_args(self, b):
-        uid = b.get("upload")
-        video = upload_path(uid)
-        info = self.upload_info(uid)
-        name = b.get("name")
+    def _new_name(self, name):
         if not isinstance(name, str) or not NAME_RE.fullmatch(name):
             raise ApiError(400, "클립 이름은 글자·숫자·_ . - 만 쓸 수 있습니다 (60자 이하, 폴더 이름이 됩니다)")
-        if (OUT / name).exists():
+        if (OUT / name).exists() or (self.active() and self.state["name"] == name):
             raise ApiError(409, f"같은 이름의 클립이 이미 있습니다: {name}. 다른 이름을 쓰거나 그 클립을 먼저 지우세요.",
                            reason="exists")
+        return name
+
+    @staticmethod
+    def _provenance(b):
+        """원본·안무 출처 → (source, choreo, 설명들, 추가 사유) — 영상 추정과 가져오기가 같이 쓴다"""
         source, choreo = b.get("source"), b.get("choreo")
         if source not in SOURCES:
             raise ApiError(400, "원본 영상의 출처를 고르세요")
@@ -270,6 +278,14 @@ class Motion:
         if not isinstance(reasons, list) or len(reasons) > 10:
             raise ApiError(400, "추가 사유는 10개까지의 목록이어야 합니다")
         reasons = [r for r in (to_text(x, "추가 사유", 300).strip() for x in reasons) if r]
+        return source, choreo, snote, cnote, reasons
+
+    def _run_args(self, b):
+        uid = b.get("upload")
+        video = upload_path(uid)
+        info = self.upload_info(uid)
+        name = self._new_name(b.get("name"))
+        source, choreo, snote, cnote, reasons = self._provenance(b)
         start = to_number(b.get("start", 0), "시작", 0, 1e6)
         duration = to_number(b.get("duration", 0), "길이", 0, 1e6)
         total = float(info.get("duration") or 0)
@@ -310,6 +326,25 @@ class Motion:
         if self.active():
             raise ApiError(409, "이미 모션 작업이 있습니다. 끝나거나 취소한 뒤 다시 시작하세요.", reason="busy")
         args, st = self._run_args(body)
+        return self._launch(args, st)
+
+    async def text_start(self, body):
+        """POST /api/motion/text {prompt, name, seconds, seed} — MoMask 글→모션 (🟡 시안용, 판매용 모드에서는 거부)"""
+        if config.load_settings().get("sale_mode", True):
+            raise ApiError(403, SALE_REFUSED, reason="sale_mode")
+        if self.active():
+            raise ApiError(409, "이미 모션 작업이 있습니다. 끝나거나 취소한 뒤 다시 시작하세요.", reason="busy")
+        name = self._new_name(body.get("name"))
+        prompt = to_text(body.get("prompt"), "문장", 300).strip()
+        if not prompt:
+            raise ApiError(400, "만들 동작을 영어 문장으로 적으세요 (예: a person walks forward and waves.)")
+        seconds = to_number(body.get("seconds", 0), "길이", 0, 9.8)
+        seed = to_number(body.get("seed", 1), "시드", 0, 2 ** 31 - 1, int)
+        args = ["text", f"--seconds={seconds}", f"--seed={seed}", f"--out={OUT}", "--", prompt, name]
+        return self._launch(args, {"kind": "text", "upload": None, "filename": None, "name": name, "frames": 0,
+                                   "estimate": TIMING["text"], "options": {"prompt": prompt, "seconds": seconds, "seed": seed}})
+
+    def _launch(self, args, st):
         st.update(id=f"m{time.strftime('%Y%m%d_%H%M%S')}", status="waiting", stage="대기", frame=0, eta=None,
                   created=time.time(), started=None, finished=None, updated=time.time(), wait_reason=None,
                   error=None, log_tail=None, last_line="")
@@ -341,7 +376,8 @@ class Motion:
             d = OUT / st["name"]
             d.mkdir(parents=True, exist_ok=True)
             logf = open(d / "run.log", "w", encoding="utf-8")
-            self._set(st, status="running", stage="자르기", started=time.time(), wait_reason=None,
+            self._set(st, status="running", stage="모델 불러오기" if st.get("kind") == "text" else "자르기",
+                      started=time.time(), wait_reason=None,
                       eta=st["estimate"])
             self.proc = await asyncio.create_subprocess_exec(
                 str(MOTION_SH), *args, cwd=ROOT, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
@@ -431,6 +467,51 @@ class Motion:
             self.task.cancel()
             await asyncio.gather(self.task, return_exceptions=True)
 
+    # ------------------------------------------------------------------ 가져오기
+    async def import_clip(self, request):
+        """POST /api/motion/import — multipart: file(.fbx|.bvh), name, source, source_note, choreo, choreo_note.
+        Blender로 표준 골격 BVH → Unity FBX (수 초). 결과는 영상 클립과 같은 목록·미리보기·Unity 묶음으로 간다."""
+        fields, tmp, size = {}, None, 0
+        try:
+            try:
+                reader = await request.multipart()
+                while (part := await reader.next()) is not None:
+                    if part.name != "file":
+                        fields[part.name] = (await part.read_chunk(4096)).decode("utf-8", "replace")
+                        await part.release()
+                        continue
+                    ext = os.path.splitext(part.filename or "")[1].lower()
+                    if ext not in CLIP_EXTS:
+                        raise ApiError(415, "FBX·BVH 파일만 가져올 수 있습니다")
+                    UPLOADS.mkdir(parents=True, exist_ok=True)
+                    tmp = tempfile.mkdtemp(dir=UPLOADS)  # 원래 파일 이름 그대로 (.motion.json의 original)
+                    fields["filename"] = safe_filename(part.filename) or f"clip{ext}"
+                    with open(os.path.join(tmp, fields["filename"]), "wb") as f:
+                        while chunk := await part.read_chunk(CHUNK):
+                            size += len(chunk)
+                            if size > MAX_CLIP:
+                                raise ApiError(413, f"파일이 너무 큽니다 (최대 {MAX_CLIP // 1024 ** 2}MB)")
+                            f.write(chunk)
+            except (ValueError, AssertionError, KeyError):
+                raise ApiError(400, "업로드 형식(multipart/form-data)이 올바르지 않습니다") from None
+            if not tmp or not size:
+                raise ApiError(400, "file 필드로 FBX·BVH 파일을 보내세요")
+            name = self._new_name(fields.get("name"))
+            source, choreo, snote, cnote, reasons = self._provenance(fields)
+            async with self.export_lock:
+                t0 = time.time()
+                rc, out, err = await run_cli(["import", f"--source={source}", f"--source-note={snote}", f"--choreo={choreo}",
+                                              f"--choreo-note={cnote}", f"--out={OUT}", "--",
+                                              os.path.join(tmp, fields["filename"]), name], 300)
+            if rc:
+                raise ApiError(422, _last_line(err) or _last_line(out) or "가져오지 못했습니다",
+                               log_tail=(out + err).splitlines()[-LOG_TAIL:])
+            log.info("모션 가져오기: %s ← %s (%.1f초)", name, fields["filename"], time.time() - t0)
+            return {"ok": True, "message": _last_line(out), "clip": await asyncio.to_thread(self._clip, OUT / name)}
+        finally:
+            if tmp:
+                shutil.rmtree(tmp, ignore_errors=True)
+
     # ------------------------------------------------------------------ 클립
     def clips(self):
         if not OUT.is_dir():
@@ -464,7 +545,8 @@ class Motion:
             "fps": variants[0]["fps"] if variants else None,
             "license": (meta or {}).get("license"), "hands": ((meta or {}).get("quality") or {}).get("hands"),
             "source": (meta or {}).get("source"), "choreography": (meta or {}).get("choreography"),
-            "created": (meta or {}).get("created"),
+            "created": (meta or {}).get("created"), "tool": ((meta or {}).get("tool") or {}).get("estimator"),
+            "prompt": ((meta or {}).get("generation") or {}).get("prompt"),
         }
 
     def _check_idle(self, name):

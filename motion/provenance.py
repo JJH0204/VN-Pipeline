@@ -9,7 +9,7 @@ TABLE = Path(__file__).resolve().parent.parent / "config/motion_licenses.json"
 ORDER = ["ok", "check", "no"]
 SOURCE = {"own": ("ok", "직접 촬영"), "ai_video": ("ok", "직접 만든 AI 영상"), "third_party": ("check", "남의 영상"),
           "library": ("check", "라이브러리, 약관 확인 필요"), "service": ("check", "서비스, 약관 확인 필요"),
-          "unknown": ("check", "출처 불명")}
+          "unknown": ("check", "출처 불명"), "text": ("ok", "글(프롬프트)로 생성")}
 CHOREO = {"own": ("ok", "자체 안무"), "none": ("ok", "안무 아님"), "third_party": ("check", "남의 안무")}
 
 
@@ -32,7 +32,7 @@ def record(source, source_note, choreo, choreo_note, reasons=(), tool="sam3d", *
     (sl, sk), (cl, ck) = SOURCE[source], CHOREO[choreo]
     note = lambda n: f" ({n})" if n else ""
     return {"source": {"type": source, "note": source_note}, "choreography": {"type": choreo, "note": choreo_note},
-            "tool": {"estimator": tool, "body_model": "mhr"},
+            "tool": {"estimator": tool, "body_model": t.get("body_model", "mhr")},
             "license": {"level": max((t["level"], sl, cl), key=ORDER.index),
                         "reasons": [f"도구: {t['summary']}", f"원본: {sk}{note(source_note)}", f"안무: {ck}{note(choreo_note)}",
                                     *reasons]},

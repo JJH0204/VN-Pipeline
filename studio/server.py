@@ -685,6 +685,12 @@ def setup_routes(app, s: Studio):
     async def motion_cancel(request):
         return json_response({"run": await s.motion.cancel()})
 
+    async def motion_text(request):
+        return json_response({"run": await s.motion.text_start(await read_json(request))})
+
+    async def motion_import(request):
+        return json_response(await s.motion.import_clip(request))
+
     async def motion_export(request):
         body = await read_json(request, optional=True)
         return json_response(await s.motion.export(request.match_info["name"], body))
@@ -703,6 +709,8 @@ def setup_routes(app, s: Studio):
     r.add_get("/api/motion/uploads/{id}/frame", motion_frame)
     r.add_post("/api/motion/runs", motion_start)
     r.add_post("/api/motion/runs/cancel", motion_cancel)
+    r.add_post("/api/motion/text", motion_text)
+    r.add_post("/api/motion/import", motion_import)
     r.add_post("/api/motion/clips/{name}/export", motion_export)
     r.add_get("/api/motion/clips/{name}/bundle", motion_bundle)
     r.add_delete("/api/motion/clips/{name}", motion_delete)

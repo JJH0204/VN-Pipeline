@@ -4,8 +4,26 @@
       "level": "ok",
       "summary": "SAM 3D Body(SAM License) + MHR(Apache-2.0): 상업 이용을 막는 조항 없음. 학습 데이터 출처는 미확인",
       "clause": "SAM License 2.a: You are granted a non-exclusive, worldwide, non-transferable and royalty-free limited license ... to use, reproduce, distribute, copy, create derivative works of, and make modifications to the SAM Materials.",
-      "url": ["https://github.com/facebookresearch/sam-3d-body/blob/main/LICENSE", "https://github.com/facebookresearch/MHR/blob/main/LICENSE"],
+      "url": [
+        "https://github.com/facebookresearch/sam-3d-body/blob/main/LICENSE",
+        "https://github.com/facebookresearch/MHR/blob/main/LICENSE"
+      ],
       "checked": "2026-11-13"
+    },
+    "import": {
+      "level": "ok",
+      "body_model": null,
+      "summary": "가져온 파일을 Blender로 표준 골격에 맞춰 바꾸기만 함: 등급은 파일 출처(원본)로 정한다",
+      "checked": "2026-12-17"
+    },
+    "momask": {
+      "level": "check",
+      "body_model": null,
+      "summary": "MoMask 글→모션: 코드 MIT, 학습 데이터 HumanML3D가 AMASS(비상업) 기반이라 출력의 상업 이용은 해석이 갈림 → 시안용 (spikes/momask/결과.md 2026-11-13)",
+      "url": [
+        "https://github.com/EricGuo5513/momask-codes/blob/main/LICENSE"
+      ],
+      "checked": "2026-12-17"
     }
   }
 }
