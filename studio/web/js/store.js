@@ -96,6 +96,14 @@ export function setSse(state) {
   emit('sse', state);
 }
 
+// ---------- 판매용 모드 ----------
+// 켜져 있으면(기본) 비상업 모델(서버가 noncommercial로 표시)을 선택 목록에서 숨긴다. 생성 거부는 서버(vnlib/graphs.sale_check)가 한다
+export function saleMode() {
+  return (store.settings || {}).sale_mode !== false;
+}
+export const NC_MARK = '  ⛔ 비상업';
+export const NC_TIP = '비상업 모델: 결과물을 판매용 게임에 쓸 수 없습니다(시안용). 판매용 모드에서는 목록에서 숨겨집니다.';
+
 // ---------- 프리셋 / 설정 / 모델 ----------
 export async function loadPresets() {
   try {

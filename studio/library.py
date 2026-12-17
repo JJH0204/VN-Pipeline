@@ -119,7 +119,8 @@ def scan_models():
         ckpt_infos[name] = info
         item = {"name": name, "path": str(path), "size": size, "mtime": mtime,
                 "arch": info.get("arch"), "vpred": bool(info.get("vpred")), "family": info.get("family") or "",
-                "presets": [pn for pn, p in presets.items() if p.get("ckpt") == name]}
+                "presets": [pn for pn, p in presets.items() if p.get("ckpt") == name],
+                "noncommercial": config.noncommercial(name)}
         if info.get("error"):
             item["error"] = info["error"]
         checkpoints.append(item)
@@ -152,7 +153,7 @@ def scan_models():
                 "arch": info.get("arch"), "prediction": info.get("prediction") or "",
                 "base_model": info.get("base_model") or "", "family": info.get("family") or "",
                 "triggers": info.get("triggers") or [], "rank": info.get("rank"), "title": info.get("title"),
-                "meta": m, "compat": compat,
+                "meta": m, "compat": compat, "noncommercial": config.noncommercial(name),
                 "presets": [pn for pn, p in presets.items()
                             if any(lo["name"] == name for lo in p.get("loras", []))]}
         if info.get("error"):
@@ -161,7 +162,7 @@ def scan_models():
 
     upscalers = sorted(config.list_models("upscale_models"), key=str.lower)
     # 포즈 따라 그리기용 ControlNet: 설치된 파일 + 모델별 맵 스타일·권장 강도(vnlib.pose.CONTROLNETS)
-    controlnets = [{k: c[k] for k in ("name", "path", "size", "style", "strength", "label", "known")}
+    controlnets = [{k: c[k] for k in ("name", "path", "size", "style", "strength", "label", "known", "noncommercial")}
                    for c in pose.list_controlnets()]
     folders = ("checkpoints", "loras", "upscale_models", "controlnet")
     return {
@@ -195,7 +196,8 @@ class Library:
     @staticmethod
     def presets():
         s = config.load_settings()
-        return {"presets": config.load_presets(), "default": s.get("default_preset")}
+        presets = {n: dict(p, noncommercial=config.preset_noncommercial(p)) for n, p in config.load_presets().items()}
+        return {"presets": presets, "default": s.get("default_preset")}
 
     async def save_preset(self, name, body):
         if not PRESET_RE.match(name or ""):
@@ -317,6 +319,8 @@ class Library:
                 changed[key] = round(v, 3) if kind is float else v
             elif key == "autostart_comfy":
                 changed[key] = to_bool(val, "엔진 자동 시작")
+            elif key == "sale_mode":
+                changed[key] = to_bool(val, "판매용 모드")
             elif key == "default_preset":
                 if val not in config.load_presets():
                     raise ApiError(400, f"프리셋을 찾을 수 없습니다: {val}")

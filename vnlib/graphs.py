@@ -44,7 +44,7 @@ from . import characters as chars
 from . import modelinfo
 from . import pose as poselib
 from . import spritesheet as sheetlib
-from .config import SIZES, find_model, load_presets, load_settings, normalize_loras
+from .config import SIZES, find_model, load_presets, load_settings, noncommercial, normalize_loras
 
 MODES = ("prompt", "concept", "sprite", "cg", "bg", "pixel", "icon", "sheet")
 NO_PEOPLE_MODES = ("bg", "pixel", "icon", "sheet")  # 포즈 지정·얼굴/손 보정을 쓰지 않는 모드 (sheet는 자체 포즈 맵)  # 포즈·얼굴/손 보정을 쓰지 않는 모드
@@ -561,6 +561,20 @@ def _character(job, required):
     return chars.load(cid)
 
 
+def sale_check(settings, preset_name, preset, loras, controlnet=None):
+    """판매용 모드(기본 켜짐)면 비상업 모델(체크포인트·LoRA·ControlNet)이 하나라도 끼는 생성을 거부"""
+    if not settings.get("sale_mode", True):
+        return
+    bad = [f"체크포인트 {preset.get('ckpt')} (프리셋 '{preset_name}')"] if noncommercial(preset.get("ckpt")) else []
+    bad += [f"LoRA {lo['name']}" for lo in normalize_loras(preset.get("loras")) + normalize_loras(loras)
+            if noncommercial(lo["name"])]
+    if controlnet and noncommercial(controlnet):
+        bad.append(f"ControlNet {controlnet}")
+    if bad:
+        raise JobError("판매용 모드에서는 비상업 모델을 쓸 수 없습니다: " + ", ".join(bad)
+                       + ". 다른 프리셋·모델을 고르거나, 시안용이면 모델·LoRA 탭 › 전역 설정에서 판매용 모드를 끄세요.")
+
+
 # ---------- 메인 빌드 ----------
 def build(job, presets=None, settings=None):
     presets = presets or load_presets()
@@ -578,6 +592,8 @@ def build(job, presets=None, settings=None):
     extra_loras = normalize_loras((c or {}).get("loras")) + normalize_loras(job.get("loras"))
 
     pose_cfg = resolve_pose(job, settings, preset_name, preset) if mode not in NO_PEOPLE_MODES else None
+    sheet_cn = (settings.get("pose_model") or poselib.DEFAULT_CONTROLNET) if mode == "sheet" else None
+    sale_check(settings, preset_name, preset, extra_loras, (pose_cfg or {}).get("model") or sheet_cn)
 
     g = Graph()
     ctx = Ctx(g, preset_name, preset, extra_loras, settings)
@@ -686,7 +702,7 @@ def build(job, presets=None, settings=None):
         sh = resolve_sheet(job)
         if not c and not text:
             raise JobError("캐릭터를 고르거나 캐릭터 외형을 입력하세요")
-        model = settings.get("pose_model") or poselib.DEFAULT_CONTROLNET
+        model = sheet_cn
         if not find_model("controlnet", model):
             raise JobError(f"스프라이트 시트는 포즈 ControlNet이 필요합니다: {model} (도움말 › 포즈 따라 그리기)")
         ck = find_model("checkpoints", preset.get("ckpt") or "")

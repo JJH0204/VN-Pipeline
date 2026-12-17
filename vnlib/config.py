@@ -112,14 +112,32 @@ DEFAULT_SETTINGS = {
     "tagger_threshold": 0.35,       # 일반 태그 기준값 (낮추면 많이·부정확, 높이면 적게·정확)
     "tagger_char_threshold": 0.85,  # 캐릭터 태그(기존 작품 캐릭터) 기준값
     # 포즈 따라 그리기 (ControlNet OpenPose, vnlib/pose.py) — 1차 생성에만 적용
-    "pose_model": "noob_openpose.safetensors",  # models/controlnet/ 의 파일 이름
-    "pose_strength": 1.0,   # 0.1~2.0 (xinsir 모델은 1.2 권장)
+    "pose_model": "controlnet-openpose-sdxl-1.0.safetensors",  # xinsir, Apache-2.0 (판매용 가능)
+    "pose_strength": 1.2,   # 0.1~2.0 (xinsir 모델은 1.2 권장, NoobAI OpenPose는 1.0)
     "pose_end": 1.0,        # 적용 구간 끝 0.1~1.0 (1.0 = 끝까지)
+    # 판매용 모드: 비상업 모델(noncommercial())을 목록에서 숨기고 생성에서 거부한다
+    "sale_mode": True,
     # 원격 접속 (Tailscale Serve, studio/remote.py) — 일반 설정 저장(PUT /api/settings)으로는 못 바꿈, /api/remote 전용
     "remote_enabled": False,        # Studio가 테일넷(원격) 요청을 받을지. Tailscale Serve 설정과 둘 다 켜져야 접속됨
     "remote_allowed_logins": [],    # 허용할 테일넷 로그인(대소문자 무시). 비어 있으면 켤 때 테일넷 사용자 전부로 채움
     "remote_hosts": [],             # 원격 접속 주소(자동: MagicDNS 이름 + 짧은 이름). DNS 리바인딩 방지용
 }
+
+# 판매용으로 못 쓰는 모델. NoobAI-XL 라이선스는 결과물의 상업 이용까지 금지하고, 같은 팀의 OpenPose(표기 없음)와
+# NoobAI로 학습한 LoRA도 같은 조건으로 본다(도움말 › 라이선스 주의). 이름에 noob이 든 파일 + 아래 목록.
+NONCOMMERCIAL_FILES = {"detailed_hands_unhinged.safetensors"}
+OLD_POSE_MODEL = "noob_openpose.safetensors"  # 1단계까지의 기본 ControlNet (비상업)
+
+
+def noncommercial(name):
+    """모델 파일(체크포인트·LoRA·ControlNet) 이름 → 판매용으로 못 쓰면 True"""
+    n = Path(str(name or "")).name.lower()
+    return "noob" in n or n in NONCOMMERCIAL_FILES
+
+
+def preset_noncommercial(preset):
+    return noncommercial(preset.get("ckpt")) or any(noncommercial(lo["name"]) for lo in normalize_loras(preset.get("loras")))
+
 
 # LoRA 메모 기본값 (사용자가 GUI에서 수정 가능)
 DEFAULT_LORA_META = {
@@ -286,7 +304,11 @@ def save_presets(presets):
 
 def load_settings():
     s = json.loads(json.dumps(DEFAULT_SETTINGS))  # 목록 기본값(remote_*)을 호출한 쪽이 고쳐도 기본값은 그대로
-    s.update(_read(CONFIG_DIR / "settings.json", DEFAULT_SETTINGS))
+    saved = _read(CONFIG_DIR / "settings.json", DEFAULT_SETTINGS)
+    s.update(saved)
+    if "sale_mode" not in saved and s.get("pose_model") == OLD_POSE_MODEL:
+        # 판매용 모드 이전 설정: 예전 기본값(비상업 ControlNet)을 판매용 기본값으로. 저장하면 그대로 남는다
+        s["pose_model"], s["pose_strength"] = DEFAULT_SETTINGS["pose_model"], DEFAULT_SETTINGS["pose_strength"]
     return s
 
 

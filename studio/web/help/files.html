@@ -80,8 +80,8 @@
 <table>
   <thead><tr><th>기능</th><th>파일 (크기)</th><th>위치</th><th>참고</th></tr></thead>
   <tbody>
-    <tr><td>포즈 따라 그리기 — NoobAI OpenPose (기본 ControlNet)</td><td><code>noob_openpose.safetensors</code> (약 2.5GB)</td><td><code>/Volumes/T7/VN-Pipeline/<wbr>models/controlnet/</code></td><td>얇은 선 맵을 씁니다</td></tr>
-    <tr><td>포즈 따라 그리기 — xinsir OpenPose</td><td><code>controlnet-openpose-<wbr>sdxl-1.0.safetensors</code> (약 2.5GB)</td><td>엔진 폴더의 <code>models/controlnet/</code></td><td>굵은 선 맵(<code>.thick.png</code>)을 씁니다</td></tr>
+    <tr><td>포즈 따라 그리기 — NoobAI OpenPose (비상업, 판매용 모드에서 숨김)</td><td><code>noob_openpose.safetensors</code> (약 2.5GB)</td><td><code>/Volumes/T7/VN-Pipeline/<wbr>models/controlnet/</code></td><td>얇은 선 맵을 씁니다</td></tr>
+    <tr><td>포즈 따라 그리기 — xinsir OpenPose (기본 ControlNet)</td><td><code>controlnet-openpose-<wbr>sdxl-1.0.safetensors</code> (약 2.5GB)</td><td>엔진 폴더의 <code>models/controlnet/</code></td><td>굵은 선 맵(<code>.thick.png</code>)을 씁니다</td></tr>
     <tr><td>포즈 감지 (DWPose) — 사람 찾기</td><td><code>yolox_l.onnx</code> (약 217MB)</td><td rowspan="2">엔진 폴더의 <code>custom_nodes/<wbr>comfyui_controlnet_aux/<wbr>ckpts/yzd-v/DWPose/</code></td><td rowspan="2">이 위치에서만 찾습니다. 위의 모델 폴더 세 곳에 넣으면 인식하지 않습니다</td></tr>
     <tr><td>포즈 감지 (DWPose) — 관절 찾기</td><td><code>dw-ll_ucoco_384.onnx</code> (약 134MB)</td></tr>
     <tr><td>포즈 감지 코드</td><td><code>cv_ox_det.py</code>, <code>cv_ox_pose.py</code></td><td>엔진 폴더의 <code>custom_nodes/<wbr>comfyui_controlnet_aux/<wbr>src/<wbr>custom_controlnet_aux/<wbr>dwpose/<wbr>dw_onnx/</code></td><td>엔진 확장 <code>comfyui_controlnet_aux</code>에 들어 있는 것을 Studio가 빌려 씁니다. 고치지 마세요</td></tr>

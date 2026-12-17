@@ -8,7 +8,7 @@ import {
 import { tipNode, toast, openMenu, emptyState, spinner, openModal, helpLink, withBusy } from './ui.js';
 import { api } from './api.js';
 import {
-  store, loraByName, presetLabel, cancelJob, retryJob, characterById, isActive, activeJobs, engineBlockReason,
+  store, saleMode, NC_MARK, NC_TIP, loraByName, presetLabel, cancelJob, retryJob, characterById, isActive, activeJobs, engineBlockReason,
 } from './store.js';
 import { etaText, remainingText, jobEtaOpts } from './eta.js';
 import { poseMetaChip, jobPose } from './pose.js';
@@ -33,7 +33,8 @@ export function presetSelect(o = {}) {
   function updateNote() {
     const eff = resolve(value);
     const p = store.presets[eff];
-    const text = p ? (p.note || '') : (value ? '이 프리셋을 찾을 수 없습니다. 모델·LoRA 탭에서 확인하세요.' : '');
+    const nc = p && p.noncommercial ? (saleMode() ? '판매용 모드에서는 쓸 수 없는 비상업 프리셋입니다. 다른 프리셋을 고르세요. ' : `${NC_TIP} `) : '';
+    const text = p ? nc + (p.note || '') : (value ? '이 프리셋을 찾을 수 없습니다. 모델·LoRA 탭에서 확인하세요.' : '');
     note.textContent = text;
     note.hidden = !text;
     select.title = p ? `${p.label || eff}${p.note ? '\n' + p.note : ''}` : '';
@@ -44,7 +45,8 @@ export function presetSelect(o = {}) {
     const names = Object.keys(store.presets);
     for (const n of names) {
       const p = store.presets[n] || {};
-      select.append(h('option', { value: n }, `${p.label || n}${n === store.defaultPreset ? '  · 기본' : ''}`));
+      if (p.noncommercial && saleMode() && n !== value) continue;
+      select.append(h('option', { value: n }, `${p.label || n}${n === store.defaultPreset ? '  · 기본' : ''}${p.noncommercial ? NC_MARK : ''}`));
     }
     if (value && !names.includes(value)) select.append(h('option', { value }, `${value} (없는 프리셋)`));
     if (!allowDefault && !value && names.length) value = store.defaultPreset && names.includes(store.defaultPreset) ? store.defaultPreset : names[0];
@@ -298,14 +300,15 @@ export function loraEditor(o = {}) {
       if (!groups[k].length) continue;
       const og = h('optgroup', { label: labels[k] });
       for (const l of groups[k]) {
+        if (l.noncommercial && saleMode()) continue;
         const added = items.some((x) => x.name === l.name);
         const from = inh.find((x) => x.name === l.name);
         const arch = l.arch && l.arch !== 'unknown' ? ` · ${l.arch}` : '';
         const tag = added ? ' (추가됨)' : from ? ` (${from.source || '프리셋'}에 포함됨)` : '';
         const note = l.meta && l.meta.note ? String(l.meta.note).trim() : '';
-        og.append(h('option', { value: l.name, disabled: added || !!from, title: note || null }, `${l.title || stripExt(basename(l.name))}${arch}${tag}`));
+        og.append(h('option', { value: l.name, disabled: added || !!from, title: note || null }, `${l.title || stripExt(basename(l.name))}${arch}${tag}${l.noncommercial ? NC_MARK : ''}`));
       }
-      addSel.append(og);
+      if (og.children.length) addSel.append(og);
     }
   }
 
