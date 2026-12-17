@@ -527,7 +527,7 @@ def px_main(argv):
     rc.add_argument("--out", help="--init 일 때 저장할 .py 경로, 또는 레시피 실행 시 --out 인자로 전달할 폴더")
 
     fx = sub.add_parser("fx", help="pixelfx 이펙트 코드(.js) 렌더 → 팔레트·1비트 알파 시트")
-    fx.add_argument("src", nargs="?", default="profiles/apostate_fx", help="이펙트 .js 파일 또는 폴더 (기본: profiles/apostate_fx)")
+    fx.add_argument("src", nargs="?", default="profiles/apostate_fx", help="이펙트 .js 파일·폴더 또는 pixelfx 이펙트 ID(예: fire/torch) (기본: profiles/apostate_fx)")
     fx.add_argument("--out", required=True, help="결과 시트 PNG + JSON 저장 폴더")
     fx.add_argument("--profile", default="apostate", help="게임 프로필 (기본: apostate)")
     fx.add_argument("--palette", help="프로필 대신 쓸 팔레트 파일")

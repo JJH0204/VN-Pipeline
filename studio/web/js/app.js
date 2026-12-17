@@ -19,6 +19,7 @@ import { createCharactersView } from './views/characters.js';
 import { createBackgroundsView } from './views/backgrounds.js';
 import { createPixelView } from './views/pixel.js';
 import { createIconsView } from './views/icons.js';
+import { createVfxView } from './views/vfx.js';
 import { createSheetView } from './views/sheet.js';
 import { createExtractView } from './views/extract.js';
 import { createMotionView } from './views/motion.js';
@@ -72,6 +73,7 @@ const FACTORIES = {
   sheet: createSheetView,
   pixel: createPixelView,
   icons: createIconsView,
+  vfx: createVfxView,
   extract: createExtractView,
   motion: createMotionView,
   gallery: createGalleryView,

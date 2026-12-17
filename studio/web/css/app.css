@@ -1330,3 +1330,16 @@ span.pose-mini { display: inline-grid; place-items: center; font-size: 9px; colo
 .project-pick-label { font-size: 12px; color: var(--text-3); }
 .project-pick .select-sm { max-width: 200px; }
 .style-picker[hidden] { display: none; }
+
+/* VFX 탭 (pixelfx) */
+.vfx-cats { margin: 10px 0; }
+.vfx-list { display: flex; flex-direction: column; gap: 4px; max-height: 62vh; overflow-y: auto; margin-top: 6px; }
+.vfx-item { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 8px 10px; border-radius: 8px; border: 1px solid transparent; background: none; color: var(--text); cursor: pointer; }
+.vfx-item:hover { background: var(--panel-2); }
+.vfx-item.active { background: var(--accent-soft); border-color: var(--accent-border); }
+.vfx-item-name { font-weight: 600; font-size: 13px; }
+.vfx-item-sub { font-size: 11px; color: var(--text-3); font-family: var(--mono); }
+.vfx-stage { display: flex; align-items: center; justify-content: center; min-height: 260px; border-radius: 10px; margin: 10px 0; overflow: hidden; background-color: #20222a; }
+.vfx-anim { max-width: 100%; max-height: 420px; image-rendering: pixelated; }
+.vfx-swatches { display: flex; gap: 3px; margin: 4px 0 8px; flex-wrap: wrap; }
+.vfx-swatch { width: 20px; height: 20px; border-radius: 4px; border: 1px solid var(--border); }

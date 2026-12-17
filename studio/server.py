@@ -49,6 +49,7 @@ from studio.downloads import DownloadManager  # noqa: E402
 from studio.events import EventHub, encode_event  # noqa: E402
 from studio.gallery import Gallery, file_path_for  # noqa: E402
 from studio.game_pixel import GamePixel  # noqa: E402
+from studio.vfx import PREVIEW_DIR as VFX_PREVIEW_DIR, Vfx  # noqa: E402
 from studio.jobs import JobManager, explain  # noqa: E402
 from studio.library import Library  # noqa: E402
 from studio.motion import Motion  # noqa: E402
@@ -111,6 +112,7 @@ class Studio:
         self.poses = Poses()
         self.motion = Motion(self.hub, self.comfy, self.jobs)
         self.game_pixel = GamePixel(self.jobs)
+        self.vfx = Vfx()
         self.remote = remote.Remote(port, app_session)
         self.secret = Secret(self.jobs, self.gallery, self.comfy, on_change=self.poke)
         self.comfy.on_change = self.poke
@@ -725,6 +727,27 @@ def setup_routes(app, s: Studio):
 
     async def game_action(request):
         return json_response(await s.game_pixel.action(await read_json(request)))
+
+    # ---------------------------------------------------------------- VFX (pixelfx)
+    async def vfx_list(request):
+        return json_response(await s.vfx.effects())
+
+    async def vfx_preview(request):
+        return json_response(await s.vfx.preview(await read_json(request)))
+
+    async def vfx_export(request):
+        return json_response(await s.vfx.export(await read_json(request)))
+
+    async def vfx_preview_file(request):
+        p = safe_path(VFX_PREVIEW_DIR, request.match_info["path"])
+        if not p.is_file():
+            raise ApiError(404, "미리보기 파일을 찾을 수 없습니다")
+        return web.FileResponse(p, headers={"Cache-Control": "no-cache"})
+
+    r.add_get("/api/vfx", vfx_list)
+    r.add_post("/api/vfx/preview", vfx_preview)
+    r.add_post("/api/vfx/export", vfx_export)
+    r.add_get("/vfx-preview/{path:.+}", vfx_preview_file)
 
     r.add_get("/api/game/overview", game_overview)
     r.add_post("/api/game/turnaround", game_turnaround)

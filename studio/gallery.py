@@ -20,7 +20,7 @@ from .poses import pose_url
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 CHAR_KINDS = ("concept", "sprite", "cg")
-TYPE_DIRS = ("prompt", "backgrounds", "pixel", "sheets", "icons")
+TYPE_DIRS = ("prompt", "backgrounds", "pixel", "sheets", "icons", "vfx")
 THUMB_SIZES = (96, 128, 192, 256, 320, 384, 512, 640, 768, 1024)
 PNG_SIG = b"\x89PNG\r\n\x1a\n"
 SEED_RE = re.compile(r"_seed(\d+)")

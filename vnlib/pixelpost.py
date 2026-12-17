@@ -1028,8 +1028,10 @@ def write_pal_js(profile, dst_path):
     Path(dst_path).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def run_pixelfx(src, out_dir, palette=None, profile="apostate", group="custom", preview_path=None):
-    """T7의 Node + pixelfx로 이펙트 소스(.js 파일 또는 폴더)를 렌더하고 마스터 팔레트·1비트 알파 시트 PNG+JSON으로 변환한다."""
+def run_pixelfx(src, out_dir, palette=None, profile="apostate", group="custom", preview_path=None, options=None):
+    """T7의 Node + pixelfx로 이펙트 소스(.js 파일 또는 폴더, 또는 라이브러리 ID 'fire/torch')를 렌더하고
+    마스터 팔레트·1비트 알파 시트 PNG+JSON으로 변환한다. 프로필·팔레트가 둘 다 없으면 색은 그대로(알파만 1비트).
+    options: 이펙트 옵션 JSON (예: {"palette": ["#102", …]} 색 바꾸기) — render.mjs --opts"""
     if not (PIXELFX_DIR / "tools" / "render.mjs").is_file():
         raise RuntimeError(f"pixelfx가 없습니다: {PIXELFX_DIR}")
     node_exe = NODE_BIN / "node"
@@ -1037,36 +1039,44 @@ def run_pixelfx(src, out_dir, palette=None, profile="apostate", group="custom", 
         raise RuntimeError(f"Node.js가 없습니다: {NODE_BIN}")
 
     prof = load_profile(profile) if profile else None
-    pal = load_palette(palette if palette is not None else prof)
+    pal = load_palette(palette if palette is not None else prof) if (palette is not None or prof) else None
     bgs = profile_bgs(prof)
 
     src_path = Path(src)
-    if not src_path.exists() and prof and (PROFILE_DIR / f"{prof['id']}_fx").is_dir():
-        src_path = PROFILE_DIR / f"{prof['id']}_fx"
-    js_files = [src_path] if src_path.is_file() else sorted(src_path.glob("*.js"))
-    effect_names = [f.stem for f in js_files if not f.name.startswith("_")]
+    library = not src_path.exists() and str(src).count("/") == 1 and (PIXELFX_DIR / "src" / "fx" / f"{src}.js").is_file()
+    if library:  # pixelfx에 들어 있는 이펙트: 복사 없이 그 자리에서 렌더 (같은 폴더의 _lib.js를 import 하므로)
+        group, name = str(src).split("/")
+        effect_names = [name]
+    else:
+        if not src_path.exists() and prof and (PROFILE_DIR / f"{prof['id']}_fx").is_dir():
+            src_path = PROFILE_DIR / f"{prof['id']}_fx"
+        js_files = [src_path] if src_path.is_file() else sorted(src_path.glob("*.js"))
+        effect_names = [f.stem for f in js_files if not f.name.startswith("_")]
     if not effect_names:
         raise ValueError(f"렌더할 이펙트 .js 파일이 없습니다: {src}")
 
     dst = PIXELFX_DIR / "src" / "fx" / group
-    dst.mkdir(parents=True, exist_ok=True)
-    if src_path.is_dir():
-        for f in src_path.glob("*.js"):
-            shutil.copy(f, dst / f.name)
-    else:
-        shutil.copy(src_path, dst / src_path.name)
-        sib_pal = src_path.parent / "_pal.js"
-        if sib_pal.is_file():
-            shutil.copy(sib_pal, dst / "_pal.js")
-    if not (dst / "_pal.js").is_file() and prof and prof.get("ramps"):
-        write_pal_js(prof, dst / "_pal.js")
+    if not library:
+        dst.mkdir(parents=True, exist_ok=True)
+        if src_path.is_dir():
+            for f in src_path.glob("*.js"):
+                shutil.copy(f, dst / f.name)
+        else:
+            shutil.copy(src_path, dst / src_path.name)
+            sib_pal = src_path.parent / "_pal.js"
+            if sib_pal.is_file():
+                shutil.copy(sib_pal, dst / "_pal.js")
+        if not (dst / "_pal.js").is_file() and prof and prof.get("ramps"):
+            write_pal_js(prof, dst / "_pal.js")
 
     env = dict(os.environ, PATH=f"{NODE_BIN}:{os.environ.get('PATH', '')}")
     target_arg = f"{group}/{effect_names[0]}" if len(effect_names) == 1 else group
     chk = subprocess.run(["node", "tools/check.mjs", target_arg], cwd=PIXELFX_DIR, env=env, capture_output=True, text=True)
     if chk.returncode != 0:
         raise RuntimeError(f"pixelfx 문법/계약 검사 실패:\n{chk.stderr or chk.stdout}")
-    ren = subprocess.run(["node", "tools/render.mjs", target_arg, "--sheet"], cwd=PIXELFX_DIR, env=env, capture_output=True, text=True)
+    opts = ["--opts", json.dumps(options)] if options else []
+    ren = subprocess.run(["node", "tools/render.mjs", target_arg, "--sheet", *opts], cwd=PIXELFX_DIR, env=env,
+                         capture_output=True, text=True)
     if ren.returncode != 0:
         raise RuntimeError(f"pixelfx 렌더 실패:\n{ren.stderr or ren.stdout}")
 
@@ -1081,7 +1091,7 @@ def run_pixelfx(src, out_dir, palette=None, profile="apostate", group="custom", 
         for f in meta["frames"]:
             r = f["frame"]
             a = np.asarray(sheet.crop((r["x"], r["y"], r["x"] + r["w"], r["y"] + r["h"])))
-            frames.append(rgba(to_palette(a[:, :, :3], pal), a[:, :, 3] >= 128))
+            frames.append(rgba(to_palette(a[:, :, :3], pal) if pal is not None else a[:, :, :3], a[:, :, 3] >= 128))
         while len(frames) > 1 and frames[-1].getbbox() is None:
             frames.pop()
         fx = meta["meta"]["pixelfx"]

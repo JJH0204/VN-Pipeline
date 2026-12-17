@@ -119,3 +119,17 @@ def test_finished_job_hides_deleted_outputs(tmp_path, monkeypatch):
     assert [o["path"] for o in pub["outputs"]] == ["a.png"] and pub["missing_outputs"] == 1
     assert len(job["outputs"]) == 2  # 기록 자체는 그대로
     assert "missing_outputs" not in m.public(dict(job, status="running"))
+
+
+def test_px_fx_library_effect_with_recolour(tmp_path):
+    """VFX 탭 내보내기 = px fx: pixelfx 라이브러리 ID를 복사 없이 렌더, 색 바꾸기 옵션, 프로필 없으면 색 그대로"""
+    from vnlib import pixelpost as pp
+    if not (pp.PIXELFX_DIR / "src" / "fx" / "fire" / "torch.js").is_file():
+        pytest.skip("pixelfx 없음")
+    ice = ["#0b1a33", "#1f6aa5", "#6fd0f0", "#ffffff"]
+    rows = pp.run_pixelfx("fire/torch", tmp_path, profile=None, options={"palette": ice})
+    assert rows[0]["name"] == "torch" and rows[0]["frames"] > 1 and rows[0]["valid"], rows
+    meta = json.loads((tmp_path / "torch.json").read_text())
+    assert meta["meta"]["frameSize"] and (tmp_path / "effects_preview.png").is_file()
+    rows = pp.run_pixelfx("fire/torch", tmp_path / "apostate", profile="apostate")
+    assert rows[0]["valid"], rows[0]["errors"]  # 배교자 마스터 팔레트로 맞춤
