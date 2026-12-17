@@ -1343,3 +1343,10 @@ span.pose-mini { display: inline-grid; place-items: center; font-size: 9px; colo
 .vfx-anim { max-width: 100%; max-height: 420px; image-rendering: pixelated; }
 .vfx-swatches { display: flex; gap: 3px; margin: 4px 0 8px; flex-wrap: wrap; }
 .vfx-swatch { width: 20px; height: 20px; border-radius: 4px; border: 1px solid var(--border); }
+
+/* 3D 탭 (views/mesh.js) */
+.mesh-card { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--border); }
+.mesh-card:first-child { border-top: 0; }
+.mesh-thumb { width: 72px; height: 72px; object-fit: contain; border-radius: var(--radius-sm); background: #808080; flex: none; }
+.mesh-info { display: grid; gap: 4px; min-width: 0; }
+.mesh-viewer { position: relative; height: 62vh; min-height: 320px; border-radius: var(--radius-sm); overflow: hidden; display: grid; }

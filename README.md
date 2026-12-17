@@ -149,6 +149,15 @@ python3 vn.py px provenance out/choir --out-dir out/choir
 - 한계(실측, 2026-11-15): 인물을 처음부터 40픽셀 크기(생성 그림에서 320px)로 그리면 옆모습에서 도트 화풍이 풀리고 어두운 옷이 뭉개졌습니다. 그래서 크게 그리고 줄입니다. 줄이는 비율은 LoRA의 큰 픽셀 기준 **2:1 안팎**이 깨끗했습니다(3칸 `--cell 384`: 인물 약 75도트 → 38px). 7칸 걷기 줄(`--cell 288`: 인물 약 48도트 → 38px, 1.26:1)은 뭉개졌고, 프레임 사이의 차이가 걸음이 아니라 자글거림으로 보였습니다(긴 코트가 다리를 가림). 작은 캐릭터의 걷기는 깨끗한 기준 프레임 하나를 부위별로 움직여 만드는 쪽이 나았고(배교자의 `docs/art/recipe/pastor.py`), 큰 자세 변화가 있는 동작만 줄 생성이 쓸모 있습니다.
 - **이펙트는 그리지 않고 코드로**: pixelfx(`envs/src/pixelfx`, MIT, 크레딧 필요)와 Node(`envs/tools/node/bin`)를 T7에 받아 두었습니다. `export PATH=$PWD/envs/tools/node/bin:$PATH; cd envs/src/pixelfx; node tools/render.mjs <이펙트> --sheet` 로 투명 시트 + JSON을 뽑고, `vnlib/pixelpost.py`의 `to_palette`로 게임 팔레트에 맞춥니다(예: 배교자의 `docs/art/recipe/effects.py`). 저장소의 글꼴 "Patch Pixel"은 MIT 밖이니 쓰지 마세요.
 - **VFX 탭**(Studio): pixelfx 이펙트 목록·움직이는 미리보기(GIF)·색 바꾸기·시트 내보내기(`px fx`와 같은 변환, 게임을 고르면 `output/<게임>/vfx/`, 도트 게임이면 그 팔레트로). GIF는 `envs/bin/ffmpeg`를 씁니다. 이 링크는 git에 없으므로 새 기기에서는 `ln -s ../sam3d/lib/python3.12/site-packages/imageio_ffmpeg/binaries/ffmpeg-macos-aarch64-v9.0 envs/bin/ffmpeg` 로 만드세요(다운로드 없음). 없으면 GIF 대신 프레임 모음을 보여 줍니다.
+- **3D 탭**(Studio): 그림 한 장 → 3D 메시(GLB, 꼭짓점 색) 시안. TripoSR(코드·가중치 MIT)를 이 Mac에서 돌립니다(`scripts/mesh.sh 그림 out.glb`). 결과는 `output/[게임/]models3d/`. 설치(전부 T7 envs/ 아래, 한 번만):
+  ```bash
+  source scripts/env.sh
+  git clone --depth 1 https://github.com/VAST-AI-Research/TripoSR.git envs/src/TripoSR
+  uv venv envs/triposr --python 3.11.18
+  uv pip install -p envs/triposr/bin/python torch torchvision omegaconf==2.3.0 einops==0.7.0 transformers==4.35.0 trimesh==4.0.5 rembg onnxruntime huggingface-hub "imageio[ffmpeg]" xatlas moderngl Pillow cmake ninja scikit-build-core pybind11 setuptools wheel
+  PATH=$PWD/envs/triposr/bin:$PATH uv pip install -p envs/triposr/bin/python --no-build-isolation git+https://github.com/tatsy/torchmcubes.git
+  ```
+  가중치(`stabilityai/TripoSR`, 1.7GB)와 배경 제거 모델은 첫 실행 때 `envs/cache/`로 받습니다.
 
 ## 3D 모션 파이프라인 (통합 예정)
 

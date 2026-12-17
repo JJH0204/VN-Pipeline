@@ -20,6 +20,7 @@ import { createBackgroundsView } from './views/backgrounds.js';
 import { createPixelView } from './views/pixel.js';
 import { createIconsView } from './views/icons.js';
 import { createVfxView } from './views/vfx.js';
+import { createMeshView } from './views/mesh.js';
 import { createSheetView } from './views/sheet.js';
 import { createExtractView } from './views/extract.js';
 import { createMotionView } from './views/motion.js';
@@ -74,6 +75,7 @@ const FACTORIES = {
   pixel: createPixelView,
   icons: createIconsView,
   vfx: createVfxView,
+  mesh: createMeshView,
   extract: createExtractView,
   motion: createMotionView,
   gallery: createGalleryView,

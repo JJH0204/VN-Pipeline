@@ -50,6 +50,7 @@ from studio.events import EventHub, encode_event  # noqa: E402
 from studio.gallery import Gallery, file_path_for  # noqa: E402
 from studio.game_pixel import GamePixel  # noqa: E402
 from studio.vfx import PREVIEW_DIR as VFX_PREVIEW_DIR, Vfx  # noqa: E402
+from studio.mesh import Mesh  # noqa: E402
 from studio.jobs import JobManager, explain  # noqa: E402
 from studio.library import Library  # noqa: E402
 from studio.motion import Motion  # noqa: E402
@@ -113,6 +114,7 @@ class Studio:
         self.motion = Motion(self.hub, self.comfy, self.jobs)
         self.game_pixel = GamePixel(self.jobs)
         self.vfx = Vfx()
+        self.mesh = Mesh(self.comfy, self.jobs, self.motion)
         self.remote = remote.Remote(port, app_session)
         self.secret = Secret(self.jobs, self.gallery, self.comfy, on_change=self.poke)
         self.comfy.on_change = self.poke
@@ -752,6 +754,15 @@ def setup_routes(app, s: Studio):
             raise ApiError(404, "미리보기 파일을 찾을 수 없습니다")
         return web.FileResponse(p, headers={"Cache-Control": "no-cache"})
 
+    async def mesh_get(request):
+        return json_response(await s.mesh.overview())
+
+    async def mesh_make(request):
+        # multipart image(최대 30MB)는 핸들러가 디스크로 흘려 쓰므로 앱 전체 client_max_size(8MB)와 무관
+        return json_response(await s.mesh.make(request))
+
+    r.add_get("/api/mesh", mesh_get)
+    r.add_post("/api/mesh", mesh_make)
     r.add_get("/api/vfx", vfx_list)
     r.add_post("/api/vfx/preview", vfx_preview)
     r.add_post("/api/vfx/export", vfx_export)

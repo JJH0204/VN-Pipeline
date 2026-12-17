@@ -167,3 +167,25 @@ def test_motion_clip_lists_inplace_footlock_variants(tmp_path, monkeypatch):
     assert fname == "walk_strong_inplace_footlock_unity.zip" and data[:2] == b"PK"
     with pytest.raises(ApiError):
         asyncio.run(m.bundle("walk", "../x"))
+
+
+def test_mesh_lists_results_and_waits_for_other_jobs(tmp_path, monkeypatch):
+    """3D 탭: output/[게임/]models3d/*.glb를 목록으로, 이미지 작업 중이면 시작하지 않는다"""
+    import asyncio
+    from studio import mesh
+    from studio.common import ApiError
+    monkeypatch.setattr(mesh, "OUTPUT_DIR", tmp_path)
+    for rel in ("models3d/chair", "dormireve/models3d/cup"):
+        g = tmp_path / f"{rel}.glb"
+        g.parent.mkdir(parents=True, exist_ok=True)
+        g.write_bytes(b"glTF")
+        g.with_suffix(".json").write_text(json.dumps({"faces": 10, "device": "mps"}))
+    (tmp_path / "models3d/chair_input.png").write_bytes(b"png")
+    idle = type("M", (), {"active": lambda self: False})()
+    m = mesh.Mesh(None, type("J", (), {"active": {"j1": 1}})(), idle)
+    items = {x["name"]: x for x in m.items()}
+    assert items["chair"]["project"] == "" and items["chair"]["input_url"] and items["chair"]["meta"]["faces"] == 10
+    assert items["cup"]["project"] == "dormireve" and items["cup"]["input_url"] is None
+    monkeypatch.setattr(m, "available", lambda: True)
+    with pytest.raises(ApiError, match="이미지·모션 작업"):
+        asyncio.run(m.make(None))
