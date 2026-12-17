@@ -1323,3 +1323,10 @@ span.pose-mini { display: inline-grid; place-items: center; font-size: 9px; colo
 .field-note.is-error { color: var(--bad); }
 .field.is-disabled, .seg.is-disabled, [data-ref="qualitySlot"].is-disabled { opacity: 0.5; pointer-events: none; }
 .switch.is-disabled { opacity: 0.5; }
+
+/* 게임(프로젝트) 선택 — 상단 바 (2단계) */
+.project-pick { display: flex; align-items: center; gap: 6px; margin-left: 8px; padding-left: 14px; border-left: 1px solid var(--border); flex: none; }
+.project-pick[hidden] { display: none; }
+.project-pick-label { font-size: 12px; color: var(--text-3); }
+.project-pick .select-sm { max-width: 200px; }
+.style-picker[hidden] { display: none; }

@@ -268,6 +268,12 @@ def sanitize_spec(body):
         if not isinstance(cid, str) or not characters.valid_id(cid):
             raise ApiError(400, f"잘못된 캐릭터 ID입니다: {cid!r}")
         spec["character"] = cid
+    for key, label in (("style", "스타일"), ("project", "게임(프로젝트)")):
+        v = body.get(key)
+        if v not in (None, ""):
+            if not isinstance(v, str) or not characters.valid_id(v):
+                raise ApiError(400, f"{label} 이름이 올바르지 않습니다: {v!r}")
+            spec[key] = v
     preset = body.get("preset")
     if preset not in (None, ""):
         if not isinstance(preset, str):

@@ -3,6 +3,7 @@
   "name": "배교자 APOSTATE",
   "tone": "느와르, 매우 진지한 분위기 (마른 5~6등신)",
   "commercial": true,
+  "style": "pixel",
   "resolution": [640, 360],
   "ppu": 32,
   "camera_ortho_size": 5.625,

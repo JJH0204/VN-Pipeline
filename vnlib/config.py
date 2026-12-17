@@ -10,6 +10,7 @@ config/settings.json 전역 설정 (기본 프리셋, 하이레즈/보정 강도
 import json
 import logging
 import os
+import re
 import tempfile
 import time
 from pathlib import Path
@@ -25,6 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CONFIG_DIR = ROOT / "config"
 CHAR_DIR = ROOT / "characters"
 OUTPUT_DIR = ROOT / "output"
+PROFILE_DIR = ROOT / "profiles"  # 게임(프로젝트)별 프로필. 도트 게임 프로필(palette 있음)도 같은 폴더
 USER_DIR = ROOT / "user"
 ENGINE_DIR = ROOT / "ComfyUI" / "Installs" / "ComfyUI"  # ComfyUI 엔진 (git에 넣지 않음)
 ENGINE_PYTHON = ENGINE_DIR / "standalone-env" / "bin" / "python"
@@ -323,6 +325,36 @@ def load_lora_meta():
 
 def save_lora_meta(meta):
     write_json(CONFIG_DIR / "loras.json", meta)
+
+
+def load_styles():
+    """config/styles.json 스타일 프리셋 {이름: {label, pos, neg, preset?, loras?}}.
+    파일이 없으면 {}: 화면의 스타일 선택이 사라지고 생성은 스타일 기능 이전과 같다(자동으로 만들지 않음)."""
+    path = CONFIG_DIR / "styles.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as e:
+        raise ConfigError(f"스타일 파일 {_rel(path)} 을(를) 읽을 수 없습니다: {e}") from None
+    return {k: v for k, v in data.items() if isinstance(v, dict)} if isinstance(data, dict) else {}
+
+
+PROJECT_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
+
+
+def load_projects():
+    """profiles/*.json → {id: {"name", "tone", "style"}}. 게임을 고르면 결과가 output/<id>/<종류>/ 에 쌓인다"""
+    out = {}
+    for p in sorted(PROFILE_DIR.glob("*.json")):
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        pid = d.get("id") or p.stem if isinstance(d, dict) else None
+        if pid and PROJECT_RE.match(pid):
+            out[pid] = {"name": d.get("name") or pid, "tone": d.get("tone") or "", "style": d.get("style") or ""}
+    return out
 
 
 def model_dirs(folder):

@@ -57,3 +57,41 @@ def test_px_recipe_outside_repo(tmp_path):
     r = subprocess.run(vn + [str(recipe), "--out", str(out)], cwd=tmp_path, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr[-800:]
     assert any(out.rglob("*.png"))
+
+
+def _texts(built):
+    return [n["inputs"]["text"] for n in built["graph"].values() if n["class_type"] == "CLIPTextEncode"]
+
+
+def test_style_preset_applies_and_missing_file_is_noop(tmp_path, monkeypatch):
+    job = {"mode": "prompt", "prompt": "1girl, knight", "preset": "wai", "count": 1, "seed": 7, "style": "toon"}
+    b = graphs.build(job, PRESETS, settings())
+    pos, neg = _texts(b)[:2]
+    assert pos.startswith("toon (style)") and "1girl, knight" in pos and neg.endswith("realistic, 3d, photo")
+    assert b["summary"].startswith("[툰]")
+    for mode in ("bg", "icon", "pixel"):
+        assert _texts(graphs.build(dict(job, mode=mode, prompt="sword"), PRESETS, settings()))[0].startswith("toon (style)")
+    with pytest.raises(graphs.JobError, match="스타일"):
+        graphs.build(dict(job, style="nope"), PRESETS, settings())
+    monkeypatch.setattr(config, "CONFIG_DIR", tmp_path)  # styles.json 없음 → 스타일 무시, 예전과 같은 그래프
+    plain = graphs.build({k: v for k, v in job.items() if k != "style"}, PRESETS, settings())
+    assert graphs.build(job, PRESETS, settings())["graph"] == plain["graph"]
+
+
+def test_project_output_folder():
+    job = {"mode": "prompt", "prompt": "1girl", "preset": "wai", "count": 1, "seed": 1}
+    assert graphs.build(job, PRESETS, settings())["prefixes"][0].startswith("prompt/")
+    assert graphs.build(dict(job, project="dormireve"), PRESETS, settings())["prefixes"][0].startswith("dormireve/prompt/")
+    assert {"dormireve", "apostate"} <= set(config.load_projects())
+    with pytest.raises(graphs.JobError, match="게임"):
+        graphs.build(dict(job, project="nope"), PRESETS, settings())
+
+
+def test_gallery_classify_project_paths():
+    from studio.gallery import classify
+    assert classify("dormireve/prompt/a.png") == ("prompt", None)
+    assert classify("dormireve/icons/set/64px/a.png") == ("icon_size", None)
+    assert classify("dormireve/haru/concept/a.png") == ("concept", "haru")
+    assert classify("haru/concept/a.png") == ("concept", "haru")
+    assert classify("icons/pixel/a.png") == ("icon", None)
+    assert classify("_secret/dormireve/backgrounds/a.png") == ("bg", None)

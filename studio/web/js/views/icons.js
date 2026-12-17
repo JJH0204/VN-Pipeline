@@ -1,8 +1,8 @@
 // 아이콘 탭: 게임 UI 아이콘 세트 생성 (한 줄에 아이콘 하나, 세트 전체가 같은 시드·스타일) + 결과 갤러리(icons)
 import { h, refs, lsGet, lsSet, debounce } from '../util.js';
 import { tipIcon, helpLink, toast, guardButton, withBusy } from '../ui.js';
-import { on, submitJob, engineBlockReason } from '../store.js';
-import { presetSelect, seedInput, countStepper, qualityToggles, jobMonitor, galleryGrid } from '../components.js';
+import { on, submitJob, engineBlockReason, projectFolder } from '../store.js';
+import { presetSelect, seedInput, countStepper, qualityToggles, jobMonitor, galleryGrid, stylePicker } from '../components.js';
 import { etaText } from '../eta.js';
 import { isPhone } from '../mobile.js';
 import { segPicker, switchToggle } from './pixel.js';
@@ -252,6 +252,7 @@ export function createIconsView() {
     preset = presetSelect({ id: 'ic-preset', allowDefault: true, onChange: changed });
     preset.set(typeof opts.preset === 'string' ? opts.preset : '');
     $.presetSlot.append(preset.el);
+    $.presetSlot.closest('.field').before(stylePicker());
     count = countStepper({ id: 'ic-count', value: opts.count || 1, min: 1, max: 8, onChange: changed });
     $.countSlot.append(count.el);
     seed = seedInput({ id: 'ic-seed', onChange: refresh });
@@ -304,13 +305,14 @@ export function createIconsView() {
     $.monitorSlot.append(monitor.el);
 
     results = galleryGrid({
-      params: { folder: 'icons', kind: 'icon' },
+      params: { folder: projectFolder('icons'), kind: 'icon' },
       pageSize: 36,
       infinite: true,
       emptyTitle: '아직 만든 아이콘이 없습니다',
       emptyText: '왼쪽에 아이콘 목록을 한 줄에 하나씩 적고 [아이콘 생성]을 누르세요.',
     });
     $.resultsSlot.append(results.el);
+    on('project', () => results.setParams({ folder: projectFolder('icons'), kind: 'icon' }));
     results.reload();
     $.refresh.addEventListener('click', () => results.reload());
     refresh();

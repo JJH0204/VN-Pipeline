@@ -1,9 +1,9 @@
 // 배경 탭: 인물 없는 배경 생성 + 결과 갤러리(backgrounds)
 import { h, refs, lsGet, lsSet, debounce } from '../util.js';
 import { tipIcon, helpLink, toast, guardButton, withBusy } from '../ui.js';
-import { store, on, submitJob, engineBlockReason } from '../store.js';
+import { store, on, submitJob, engineBlockReason, projectFolder } from '../store.js';
 import {
-  presetSelect, sizePicker, seedInput, countStepper, qualityToggles, tagHelper, jobMonitor, galleryGrid,
+  presetSelect, sizePicker, seedInput, countStepper, qualityToggles, tagHelper, jobMonitor, galleryGrid, stylePicker,
 } from '../components.js';
 import { etaText } from '../eta.js';
 import { isPhone } from '../mobile.js';
@@ -161,6 +161,7 @@ export function createBackgroundsView() {
     preset = presetSelect({ id: 'bg-preset', allowDefault: true, onChange: () => { persist(); updateEta(); } });
     preset.set(typeof opts.preset === 'string' ? opts.preset : '');
     $.presetSlot.append(preset.el);
+    $.presetSlot.closest('.field').before(stylePicker());
     size = sizePicker({ value: opts.size || 'wide', idPrefix: 'bg-size', onChange: () => { persist(); updateEta(); } });
     $.sizeSlot.append(size.el);
     count = countStepper({ id: 'bg-count', value: opts.count || 1, min: 1, max: 16, onChange: () => { persist(); updateEta(); } });
@@ -229,7 +230,7 @@ export function createBackgroundsView() {
     $.monitorSlot.append(monitor.el);
 
     results = galleryGrid({
-      params: { folder: 'backgrounds', kind: 'bg' },
+      params: { folder: projectFolder('backgrounds'), kind: 'bg' },
       pageSize: 24,
       gridClass: 'thumb-grid-wide',
       infinite: true,
@@ -237,6 +238,7 @@ export function createBackgroundsView() {
       emptyText: '왼쪽에서 배경 설명을 입력하고 [배경 생성]을 누르세요.',
     });
     $.resultsSlot.append(results.el);
+    on('project', () => results.setParams({ folder: projectFolder('backgrounds'), kind: 'bg' }));
     results.reload();
     $.refresh.addEventListener('click', () => results.reload());
     updateEta();

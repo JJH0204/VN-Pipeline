@@ -410,6 +410,9 @@ def setup_routes(app, s: Studio):
     async def presets(request):
         return json_response(s.library.presets())
 
+    async def styles(request):  # 스타일 프리셋(config/styles.json, 없으면 빈 목록)과 게임(profiles/*.json)
+        return json_response({"styles": config.load_styles(), "projects": config.load_projects()})
+
     async def preset_put(request):
         body = await read_json(request)
         return json_response(await s.library.save_preset(request.match_info["name"], body))
@@ -471,6 +474,7 @@ def setup_routes(app, s: Studio):
 
     r.add_get("/api/models", models)
     r.add_get("/api/presets", presets)
+    r.add_get("/api/styles", styles)
     r.add_post("/api/presets/default", preset_default)
     r.add_put("/api/presets/{name}", preset_put)
     r.add_delete("/api/presets/{name}", preset_delete)

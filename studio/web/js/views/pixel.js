@@ -1,8 +1,8 @@
 // 도트 탭: (1) 풀 도트 게임 리소스 워크플로(프로필·디자인 잠금·후처리·검수·레시피·pixelfx·목업·출처) + (2) 단일 도트 생성
 import { h, refs, lsGet, lsSet, debounce, sizeWH } from '../util.js';
 import { tipIcon, helpLink, toast, guardButton, withBusy } from '../ui.js';
-import { on, submitJob, engineBlockReason } from '../store.js';
-import { presetSelect, sizePicker, seedInput, countStepper, jobMonitor, galleryGrid } from '../components.js';
+import { on, submitJob, engineBlockReason, projectFolder } from '../store.js';
+import { presetSelect, sizePicker, seedInput, countStepper, jobMonitor, galleryGrid, stylePicker } from '../components.js';
 import { etaText } from '../eta.js';
 import { isPhone } from '../mobile.js';
 import { api } from '../api.js';
@@ -638,6 +638,7 @@ export function createPixelView() {
     preset = presetSelect({ id: 'px-preset', allowDefault: true, onChange: changed });
     preset.set(typeof opts.preset === 'string' ? opts.preset : '');
     $.presetSlot.append(preset.el);
+    $.presetSlot.closest('.field').before(stylePicker());
     const defSize = SUBJECTS.find((s) => s[0] === subject.get())[2];
     size = sizePicker({
       value: (sizeTouched && opts.size) || defSize, idPrefix: 'px-size',
@@ -688,13 +689,14 @@ export function createPixelView() {
     $.monitorSlot.append(monitor.el);
 
     results = galleryGrid({
-      params: { folder: 'pixel', kind: 'pixel' },
+      params: { folder: projectFolder('pixel'), kind: 'pixel' },
       pageSize: 36,
       infinite: true,
       emptyTitle: '아직 만든 도트가 없습니다',
       emptyText: '왼쪽에서 대상과 도트 크기를 고르고 [도트 생성]을 누르세요.',
     });
     $.resultsSlot.append(results.el);
+    on('project', () => results.setParams({ folder: projectFolder('pixel'), kind: 'pixel' }));
     results.reload();
     $.refresh.addEventListener('click', () => results.reload());
     refresh();

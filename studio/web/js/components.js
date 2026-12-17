@@ -8,7 +8,7 @@ import {
 import { tipNode, toast, openMenu, emptyState, spinner, openModal, helpLink, withBusy } from './ui.js';
 import { api } from './api.js';
 import {
-  store, saleMode, NC_MARK, NC_TIP, loraByName, presetLabel, cancelJob, retryJob, characterById, isActive, activeJobs, engineBlockReason,
+  store, on, setStyle, saleMode, NC_MARK, NC_TIP, loraByName, presetLabel, cancelJob, retryJob, characterById, isActive, activeJobs, engineBlockReason,
 } from './store.js';
 import { etaText, remainingText, jobEtaOpts } from './eta.js';
 import { poseMetaChip, jobPose } from './pose.js';
@@ -67,6 +67,33 @@ export function presetSelect(o = {}) {
     effective: () => resolve(value),
     refresh: render,
   };
+}
+
+// ======================= 그림체(스타일) 선택 =======================
+/** 모든 생성 탭에 같은 선택(store.style)을 보여 준다. config/styles.json이 없으면 숨김 */
+export function stylePicker() {
+  const el = h('div', { class: 'field style-picker', hidden: true });
+  function render() {
+    const names = Object.keys(store.styles);
+    el.hidden = !names.length;
+    if (!names.length) { el.replaceChildren(); return; }
+    const seg = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': '그림체' });
+    const items = [['', '기본', '그림체 태그를 더하지 않습니다 (프리셋 그대로)'],
+      ...names.map((n) => [n, store.styles[n].label || n, store.styles[n].note || ''])];
+    for (const [v, label, note] of items) {
+      const on_ = store.style === v;
+      const b = h('button', { type: 'button', class: `seg-btn${on_ ? ' active' : ''}`, role: 'radio', 'aria-checked': String(on_), 'data-style': v || 'none', title: note || null }, label);
+      b.addEventListener('click', () => setStyle(v));
+      seg.append(b);
+    }
+    const st = store.styles[store.style];
+    el.replaceChildren(h('div', { class: 'field-label' }, h('span', {}, '그림체')), seg,
+      h('div', { class: 'field-note' }, st ? `${st.note || ''} 프롬프트 앞에 붙는 태그: ${st.pos || '(없음)'}` : '프리셋 그대로 그립니다.'));
+  }
+  render();
+  on('styles', render);
+  on('style', render);
+  return el;
 }
 
 // ======================= 호환성 배지 =======================

@@ -5,7 +5,7 @@ import {
 } from './ui.js';
 import { api } from './api.js';
 import {
-  store, on, setStatus, loadStatus, loadPresets, loadSettings, loadModels, loadCharacters, loadJobs, loadDownloads,
+  store, on, setStatus, loadStatus, loadPresets, loadStyles, setProject, loadSettings, loadModels, loadCharacters, loadJobs, loadDownloads,
   loadTips, loadHelpIndex, upsertJob, upsertDownload, setSse, activeJobs, comfy, emit, statusStale,
 } from './store.js';
 import { route, parseHash, replaceHash } from './router.js';
@@ -696,6 +696,15 @@ function scheduleReconnect() {
 }
 
 // ======================= 부트 =======================
+function renderProjects() {
+  const sel = $id('project-select');
+  const ids = Object.keys(store.projects);
+  $id('project-pick').hidden = !ids.length;
+  sel.replaceChildren(h('option', { value: '' }, '선택 안 함 (기본 폴더)'),
+    ...ids.map((id) => h('option', { value: id, title: store.projects[id].tone || null }, store.projects[id].name || id)));
+  sel.value = store.project;
+}
+
 function boot() {
   applyTheme(lsGet('vn.theme', 'auto'));
   initTooltips(() => store.tips);
@@ -718,6 +727,8 @@ function boot() {
     applyTheme(THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length]);
   });
   $id('app-menu').addEventListener('click', (e) => openAppMenu(e.currentTarget));
+  $id('project-select').addEventListener('change', (e) => setProject(e.currentTarget.value));
+  on('styles', renderProjects);
   $id('engine-start').addEventListener('click', (e) => engineStart(e.currentTarget));
   $id('banner-start').addEventListener('click', (e) => engineStart(e.currentTarget));
   $id('engine-stop').addEventListener('click', (e) => engineStop(e.currentTarget));
@@ -833,6 +844,7 @@ function boot() {
   connectSse();
   loadStatus();
   loadPresets();
+  loadStyles();
   loadSettings();
   loadCharacters();
   loadJobs();

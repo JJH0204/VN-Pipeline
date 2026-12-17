@@ -140,6 +140,8 @@ def list_profiles():
     for p in sorted(PROFILE_DIR.glob("*.json")):
         try:
             d = json.loads(p.read_text(encoding="utf-8"))
+            if not d.get("palette"):
+                continue  # 도트 게임 프로필이 아님 (Studio 게임 선택 전용, 예: dormireve)
             out.append({"id": d.get("id") or p.stem, "name": d.get("name") or p.stem,
                         "resolution": d.get("resolution"), "ppu": d.get("ppu"),
                         "tone": d.get("tone", ""), "characters": list((d.get("characters") or {}).keys()),

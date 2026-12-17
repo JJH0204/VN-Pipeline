@@ -1,0 +1,32 @@
+{
+  "anime": {
+    "label": "애니",
+    "pos": "anime coloring",
+    "neg": "",
+    "note": "모델 기본 그림체(WAI-Illustrious). 태그를 거의 더하지 않습니다."
+  },
+  "toon": {
+    "label": "툰",
+    "pos": "toon (style), cartoon, thick outlines, flat color",
+    "neg": "realistic, 3d, photo",
+    "note": "서양 카툰풍. 굵은 외곽선과 단순한 색."
+  },
+  "cel": {
+    "label": "셀",
+    "pos": "cel shading, flat color, hard shadows, bold lineart",
+    "neg": "gradient, soft shading, realistic, photo",
+    "note": "셀 애니메이션풍. 그림자가 두 단계로 딱 끊깁니다."
+  },
+  "semireal": {
+    "label": "반실사",
+    "pos": "realistic, semi-realistic, digital painting, detailed shading",
+    "neg": "chibi, flat color, cel shading, sketch",
+    "note": "반실사 디지털 페인팅. 지금 모델은 애니 계열이라 사진처럼은 나오지 않습니다."
+  },
+  "pixel": {
+    "label": "도트",
+    "pos": "pixel art, retro game, limited palette, clean pixels, sharp edges",
+    "neg": "blurry, gradient, anti-aliasing, 3d, realistic, photo",
+    "note": "도트풍 그림(생성 탭). 진짜 도트(색 수·크기 고정)는 도트 탭에서 만드세요."
+  }
+}
