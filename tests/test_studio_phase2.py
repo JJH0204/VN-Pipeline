@@ -45,3 +45,15 @@ def test_sale_mode_refuses_noncommercial():
     with pytest.raises(graphs.JobError, match="ControlNet noob_openpose"):
         graphs.build({"mode": "sheet", "prompt": "1girl", "preset": "wai"}, PRESETS,
                      settings(pose_model="noob_openpose.safetensors"))
+
+
+def test_px_recipe_outside_repo(tmp_path):
+    """px recipe: 저장소 밖에 둔 레시피 파일도 실행된다 (1단계 점검의 'No module named vnlib' 버그)"""
+    import subprocess
+    import sys
+    recipe, out = tmp_path / "recipe_choir.py", tmp_path / "out"
+    vn = [sys.executable, str(config.ROOT / "vn.py"), "px", "recipe"]
+    subprocess.run(vn + ["--init", "choir", "--profile", "apostate", "--out", str(recipe)], check=True, cwd=tmp_path)
+    r = subprocess.run(vn + [str(recipe), "--out", str(out)], cwd=tmp_path, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr[-800:]
+    assert any(out.rglob("*.png"))

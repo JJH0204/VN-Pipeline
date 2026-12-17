@@ -695,7 +695,9 @@ def px_main(argv):
         cmd = [sys.executable, str(Path(a.script).resolve())]
         if a.out:
             cmd.extend(["--out", str(a.out)])
-        subprocess.run(cmd, check=True)
+        # 레시피 파일이 저장소 밖에 있어도 vnlib를 찾도록 (템플릿의 상위 폴더 탐색은 저장소 안에서만 통함)
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join(filter(None, [str(ROOT), os.environ.get("PYTHONPATH")])))
+        subprocess.run(cmd, check=True, env=env)
         return
 
     if a.cmd == "fx":
