@@ -29,6 +29,7 @@ const STATUS = { waiting: ['대기 중', 'info'], running: ['만드는 중', 'ac
 
 const tc = (sec) => `${Math.floor(sec / 60)}:${(sec % 60).toFixed(1).padStart(4, '0')}`; // 1:05.3
 const frameUrl = (name, i) => `/files/motion/${encodePath(name)}/frames/f${String(i).padStart(6, '0')}.jpg`;
+const vLabel = (v) => SMOOTH[v.smooth][0].replace(' (기본)', '') + (v.in_place ? ' · 제자리' : '') + (v.foot_lock ? ' · 발 고정' : '') + (v.heels ? ' · 힐 보정' : '');
 const options = (list) => list.map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
 
 /** 큰 영상은 진행률이 보여야 해서 fetch 대신 XHR */
@@ -367,7 +368,7 @@ export function createMotionView() {
     }
     if (c.variants.length) {
       body.push(h('div', { class: 'chip-row mo-variants' }, h('span', { class: 'muted' }, '보정:'),
-        c.variants.map((v) => h('span', { class: 'chip chip-sm' }, SMOOTH[v.smooth][0].replace(' (기본)', '') + (v.in_place ? ' · 제자리' : '') + (v.heels ? ' · 힐 보정' : '')))));
+        c.variants.map((v) => h('span', { class: 'chip chip-sm' }, vLabel(v)))));
     }
     const actions = h('div', { class: 'mo-actions' });
     if (c.variants.some((v) => v.fbx_url)) {
@@ -375,9 +376,9 @@ export function createMotionView() {
     }
     for (const v of c.variants) {
       actions.append(h('a', {
-        class: 'btn btn-sm', download: '', href: `/api/motion/clips/${encodeURIComponent(c.name)}/bundle?smooth=${v.smooth}`,
+        class: 'btn btn-sm', download: '', href: `/api/motion/clips/${encodeURIComponent(c.name)}/bundle?variant=${v.key}`,
         title: 'FBX + .motion.json + 가이드 오디오 + 기준 T자세 + Unity 설정 README (zip)',
-      }, c.variants.length > 1 ? `Unity용 묶음 (${SMOOTH[v.smooth][0].replace(' (기본)', '')})` : 'Unity용 묶음'));
+      }, c.variants.length > 1 ? `Unity용 묶음 (${vLabel(v)})` : 'Unity용 묶음'));
     }
     if (c.incomplete && c.log_url) {
       actions.append(h('a', { class: 'btn btn-sm btn-ghost', href: c.log_url, target: '_blank', rel: 'noopener' }, '로그'));
@@ -431,7 +432,7 @@ export function createMotionView() {
     const box3d = h('div', { class: 'mo-pv-3d' }, spinner('3D 불러오는 중…'));
     const overOn = h('input', { type: 'checkbox' });
     const sel = h('select', { class: 'select select-sm', 'aria-label': '보정' },
-      withFbx.map((v) => h('option', { value: v.smooth }, SMOOTH[v.smooth][0] + (v.in_place ? ' · 제자리' : '') + (v.heels ? ' · 힐 보정' : ''))));
+      withFbx.map((v) => h('option', { value: v.key }, vLabel(v))));
     sel.hidden = withFbx.length < 2;
     const body = h('div', {},
       h('div', { class: 'mo-pv' }, c.src_url ? h('div', { class: 'mo-pv-src' }, video, over) : null, box3d),
@@ -481,7 +482,7 @@ export function createMotionView() {
         box3d.replaceChildren(emptyState({ icon: '!', title: '3D를 불러오지 못했습니다', text: String(e.message || e) }));
       }
     }
-    sel.addEventListener('change', () => { variant = withFbx.find((v) => v.smooth === sel.value) || withFbx[0]; load3d(); });
+    sel.addEventListener('change', () => { variant = withFbx.find((v) => v.key === sel.value) || withFbx[0]; load3d(); });
     overOn.addEventListener('change', () => { over.hidden = !overOn.checked; lastFrame = -1; lastT = -1; });
     over.addEventListener('error', () => { over.removeAttribute('src'); });
     load3d();

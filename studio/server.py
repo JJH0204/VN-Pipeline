@@ -696,7 +696,7 @@ def setup_routes(app, s: Studio):
         return json_response(await s.motion.export(request.match_info["name"], body))
 
     async def motion_bundle(request):
-        data, fname = await s.motion.bundle(request.match_info["name"], request.query.get("smooth", "light"))
+        data, fname = await s.motion.bundle(request.match_info["name"], request.query.get("variant") or request.query.get("smooth", "light"))
         return web.Response(body=data, content_type="application/zip",
                             headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(fname)}"})
 

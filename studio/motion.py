@@ -42,6 +42,8 @@ UPLOAD_RE = re.compile(r"u\d{8}_\d{6}_[0-9a-f]{6}\.[a-z0-9]{2,4}")
 SOURCES = ("own", "ai_video", "third_party", "library", "service", "unknown")  # = motion/provenance.py SOURCE
 CHOREOS = ("own", "none", "third_party")                                        # = motion/provenance.py CHOREO
 SMOOTHS = ("light", "strong", "off")                                            # = motion/bvh.py SMOOTH
+# 내보낸 변형: NAME_<보정>[_inplace][_footlock].{bvh,fbx,motion.json} (motion/cli.py export, 제자리·발 고정판이 서로 덮어쓰지 않음)
+VARIANT_RE = re.compile(r"(light|strong|off)(_inplace)?(_footlock)?")
 # 이 Mac 실측 (M4 Pro): 모델 불러오기 ≈15초, 프레임당 2.3초, 사람 다시 찾는 프레임 9초, 자르기+FBX 변환 ≈15초
 TIMING = {"load": 15, "per_frame": 2.3, "per_detect": 9, "export": 15, "text": 35}  # text: MoMask 1개 + 변환 (CPU)
 SALE_REFUSED = ("판매용 모드에서는 글로 만들기(MoMask)를 쓸 수 없습니다. 학습 데이터(AMASS)가 비상업이라 시안용입니다. "
@@ -521,15 +523,19 @@ class Motion:
 
     def _clip(self, d):
         name, variants, meta = d.name, [], None
-        for smooth in SMOOTHS:
-            j = d / f"{name}_{smooth}.motion.json"
+        for j in sorted(d.glob(f"{name}_*.motion.json")):
+            key = j.name[len(name) + 1:-len(".motion.json")]
+            if not VARIANT_RE.fullmatch(key):
+                continue
+            smooth = key.split("_")[0]
             try:
                 m = json.loads(j.read_text())
             except (OSError, ValueError):
                 continue
             c = m.get("cleanup") or {}
-            fbx = d / f"{name}_{smooth}.fbx"
-            variants.append({"smooth": smooth, "in_place": bool(c.get("in_place")), "heels": bool(c.get("heels")), "frames": c.get("frames"),
+            fbx = d / f"{name}_{key}.fbx"
+            variants.append({"key": key, "smooth": smooth, "in_place": bool(c.get("in_place")),
+                             "foot_lock": bool(c.get("foot_lock")), "heels": bool(c.get("heels")), "frames": c.get("frames"),
                              "fps": c.get("fps"), "mtime": j.stat().st_mtime,
                              "fbx_url": file_url(rel_posix(fbx, OUTPUT_DIR)) if fbx.is_file() else None,
                              "json_url": file_url(rel_posix(j, OUTPUT_DIR))})
@@ -575,12 +581,12 @@ class Motion:
         log.info("모션 다시 내보내기: %s %s%s (%.1f초)", name, smooth, " 제자리" if in_place else "", time.time() - t0)
         return {"ok": True, "message": _last_line(out), "clip": await asyncio.to_thread(self._clip, d)}
 
-    async def bundle(self, name, smooth):
-        """GET /api/motion/clips/{name}/bundle?smooth= → (zip bytes, 파일 이름)"""
+    async def bundle(self, name, variant):
+        """GET /api/motion/clips/{name}/bundle?variant=<보정>[_inplace][_footlock] → (zip bytes, 파일 이름)"""
         d = clip_dir(name)
-        if smooth not in SMOOTHS:
-            raise ApiError(400, "보정은 light, strong, off 중 하나입니다")
-        stem = f"{name}_{smooth}"
+        if not isinstance(variant, str) or not VARIANT_RE.fullmatch(variant):
+            raise ApiError(400, "변형은 light·strong·off에 _inplace·_footlock이 붙은 이름입니다")
+        stem = f"{name}_{variant}"
         fbx, meta, ref = d / f"{stem}.fbx", d / f"{stem}.motion.json", OUT / "reference_tpose.fbx"
         for p in (fbx, meta, ref):
             if not p.is_file():

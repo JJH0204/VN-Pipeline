@@ -143,3 +143,27 @@ def test_px_fx_library_effect_with_recolour(tmp_path):
     assert meta["meta"]["frameSize"] and (tmp_path / "effects_preview.png").is_file()
     rows = pp.run_pixelfx("fire/torch", tmp_path / "apostate", profile="apostate")
     assert rows[0]["valid"], rows[0]["errors"]  # 배교자 마스터 팔레트로 맞춤
+
+
+def test_motion_clip_lists_inplace_footlock_variants(tmp_path, monkeypatch):
+    """motion/cli.py export가 NAME_<보정>[_inplace][_footlock]로 내보내면 목록·Unity 묶음에 모두 보인다"""
+    import asyncio
+    from studio import motion
+    from studio.common import ApiError
+    monkeypatch.setattr(motion, "OUT", tmp_path)
+    monkeypatch.setattr(motion, "OUTPUT_DIR", tmp_path)
+    d = tmp_path / "walk"
+    d.mkdir()
+    for key, c in (("light", {}), ("light_inplace", {"in_place": True}), ("strong_inplace_footlock", {"in_place": True, "foot_lock": True}),
+                   ("light_bogus", {})):
+        (d / f"walk_{key}.motion.json").write_text(json.dumps({"cleanup": dict(c, fps=30, frames=10), "license": {"level": "ok"}}))
+        (d / f"walk_{key}.fbx").write_bytes(b"x")
+    (tmp_path / "reference_tpose.fbx").write_bytes(b"t")
+    m = motion.Motion(None, None, None)
+    v = {x["key"]: x for x in m._clip(d)["variants"]}
+    assert set(v) == {"light", "light_inplace", "strong_inplace_footlock"}
+    assert v["strong_inplace_footlock"]["foot_lock"] and v["light_inplace"]["in_place"] and not v["light"]["in_place"]
+    data, fname = asyncio.run(m.bundle("walk", "strong_inplace_footlock"))
+    assert fname == "walk_strong_inplace_footlock_unity.zip" and data[:2] == b"PK"
+    with pytest.raises(ApiError):
+        asyncio.run(m.bundle("walk", "../x"))
