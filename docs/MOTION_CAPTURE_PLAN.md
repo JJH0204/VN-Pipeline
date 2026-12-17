@@ -335,7 +335,7 @@
 
 1. ~~출시·홍보물 라이선스 기준~~ → 회색지대 허용. 출처는 표기만 하고, 사용 판단은 영상 제작 때 한다 (2026-11-13 확정)
 2. **유료 서비스**: 무료 30초 시험 뒤 Rokoko Vision Basic(월 $10~12, 600초)을 구독할지.
-3. **기존 텍스트→모션**: MoMask(🟡)를 3단계 가져오기 경로로 쓸지. HY-Motion은 한국 제외라 🔴로 고정한다.
+3. **기존 텍스트→모션**: MoMask(🟡)를 3단계 가져오기 경로로 쓸지. HY-Motion은 한국 제외라 🔴로 고정한다. → 결정(2026-12-17): MoMask는 시안용으로만 Studio에 넣고(판매용 모드에서 숨김·거부), HY-Motion은 가중치(HY-Motion 1.0 Lite 1.7G, Qwen3-8B fp8 인코더 8.8G)·ComfyUI-HyMotion 노드·`ComfyUI/miniconda3`(3.7G)와 함께 삭제했다.
 4. ~~Blender~~ → T7 `/Volumes/T7/Applications/Blender.app` 5.1.2 사용 (2026-11-13 확정·동작 확인). 5.2.4 LTS 추가 설치는 선택.
 5. ~~SAM 3D Body HF 접근 신청~~ → 승인됨, 가중치는 T7 `models/motion/` (2026-11-13)
 6. ~~`vnlib/config.py`에 `blender_path` 설정 키 추가~~ → 허용, 추가함 (2026-11-13) → 쓰는 코드가 없어 사용자 요청으로 되돌림 (2026-11-15)

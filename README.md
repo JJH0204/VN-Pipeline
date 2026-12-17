@@ -163,12 +163,7 @@ scripts/motion.sh export 이름 --smooth strong   # 보정만 바꿔 다시 내�
 
 터미널 없이 하려면 VN Studio의 **모션** 탭을 씁니다: 영상 올리기 → 구간·따라갈 사람 고르기 → 출처 입력 → [만들기], 원본과 3D 뼈대를 나란히 미리 보고 [Unity용 묶음](zip)으로 받습니다(도움말 › 모션, `docs/STUDIO_SPEC.md` §11).
 
-`ComfyUI/motion-pipeline/`은 글로 동작을 설명하면 3D 캐릭터 모션을 만들어 Unity용 FBX로 내보내는 별도 파이프라인입니다(MoMask, HY-Motion → BVH → Blender로 FBX). 생성 환경은 `ComfyUI/miniconda3/`(conda 환경 `momask`, `motion311`), 모델은 `ComfyUI/Shared/models/`의 `hymotion/`, `text_encoders/`(Qwen3-8B, CLIP)입니다. 나중에 VN Studio의 리소스 제작 파이프라인에 넣을 예정이며, 지금은 그대로는 실행되지 않습니다.
-
-- conda가 다른 컴퓨터 계정 경로에 설치된 것을 복사해 둔 것이라 환경을 다시 만들어야 합니다(`MoMask/environment.yml`).
-- 스크립트가 `~/miniconda3`, `~/ComfyUI-Shared` 경로를 가리킵니다. 이 폴더 기준으로 바꿔야 합니다.
-- 엔진의 HY-Motion 확장 노드가 모델을 찾으려면 `extra_model_paths.yaml`에 `hymotion` 경로를 추가해야 합니다.
-- FBX 변환에는 Blender가 필요합니다.
+영상이 없을 때는 모션 탭에서 **파일 가져오기**(Mixamo·Rokoko·라이브러리의 FBX·BVH → 표준 뼈 이름의 Unity FBX)나 **글로 만들기**(MoMask, 🟡 시안용)를 씁니다. 터미널: `scripts/motion.sh import 파일 이름 --source library --choreo none`, `scripts/motion.sh text "a person waves." 이름`. MoMask는 코드가 MIT지만 학습 데이터(AMASS)가 비상업이라 시안용이며, 판매용 모드(기본)에서는 Studio가 숨기고 거부합니다. MoMask 코드는 `ComfyUI/motion-pipeline/MoMask/`, 환경은 `envs/momask`(uv, `spikes/momask/run.sh`가 만듦)입니다. HY-Motion은 라이선스가 한국을 제외해(🔴) 2026-12-17에 모델·확장 노드·옛 conda 환경(`ComfyUI/miniconda3`)과 함께 지웠습니다.
 
 ## 품질 파이프라인 (기본값)
 
