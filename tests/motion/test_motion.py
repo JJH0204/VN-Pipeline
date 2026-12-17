@@ -58,6 +58,27 @@ def test_missing_frame_repeats_previous(tmp_path):
     assert [int(z["x"]) for z in bvh.load_frames(tmp_path)] == [0, 1, 1, 3]
 
 
+def test_collapsed_frames():
+    d = np.linspace(0.8, 4, 180)
+    frames = [{"pred_cam_t": [0, 0, z], "bbox": [0, 0, 1, 1]} for z in d]
+    assert bvh.filter_collapsed(frames, 30)[1]["count"] == 0
+    for i, z in ((0, np.nan), (60, 7), (61, 1e11), (179, 0)):
+        frames[i] = {"pred_cam_t": [0, 0, z], "bbox": [0, 0, 1, 1]}
+    frames[100] = {"pred_cam_t": [0, 0, d[100]], "bbox": [0, 0, 0, 1]}
+    clean, report = bvh.filter_collapsed(frames, 30)
+    assert report["count"] == 5
+    assert clean[0] is frames[1] and clean[60] is frames[59] and clean[61] is frames[59]
+    assert clean[100] is frames[99] and clean[179] is frames[178]
+
+
+def test_collapse_onset_frame():  # owner punch f402: the first collapsing frame is only 1.9x the median distance
+    d = np.full(120, 0.78)
+    d[60:66] = [1.49, 3.2, 5.8, 5.8, 6.2, 5.4]
+    frames = [{"pred_cam_t": [0, 0, z], "bbox": [0, 0, 1, 1]} for z in d]
+    clean, report = bvh.filter_collapsed(frames, 30)
+    assert report["count"] == 6 and all(clean[i] is frames[59] for i in range(60, 66))
+
+
 def test_convert_rest_pose_frames(tmp_path):
     for i in range(5):  # the MHR mean body in its rest pose, 5 m in front of the camera
         np.savez(tmp_path / f"f{i:06d}.npz", shape_params=np.zeros(45), mhr_model_params=np.zeros(204),
@@ -110,3 +131,86 @@ def test_flat_feet_lifts_heel_pitch():  # 하이힐: 두 발이 발끝 25° 내�
     t0 = rise(bvh._contacts(np.eye(3)[None, None].repeat(K, 1), hip[:1]))
     assert np.abs(rise(bvh._contacts(W2, hip)) - t0).max() < 0.005 < rise(bvh._contacts(W, hip)).min() - t0.max()
     assert np.allclose(W2[:, bvh.NAMES.index("LeftToeBase")], np.eye(3))  # toes keep their world rotation
+
+
+def _standing(T, knee_deg=20, slide=0.06):
+    """T frames of a skeleton standing on the floor with bent knees, hips sliding forward `slide` m: both feet skate."""
+    W = np.repeat(np.eye(3)[None, None], len(bvh.BONES), 1).repeat(T, 0)
+    for s in ("Left", "Right"):
+        W[:, bvh.NAMES.index(s + "UpLeg")] = Rotation.from_euler("x", -knee_deg, degrees=True).as_matrix()
+        W[:, bvh.NAMES.index(s + "Leg")] = Rotation.from_euler("x", knee_deg, degrees=True).as_matrix()
+    hip = np.zeros((T, 3))
+    hip[:, 2] = np.linspace(0, slide, T)
+    C0 = bvh._contacts(np.repeat(np.eye(3)[None, None], len(bvh.BONES), 1), [[0, bvh.rest()[0][1, 1], 0]])
+    hip[:, 1] = (C0[..., 1] - bvh._contacts(W, hip)[..., 1]).min(1).max()  # lowest contact point on the floor
+    return W, hip
+
+
+def _leg_max_deg(W):
+    legs = [bvh.NAMES.index(s + b) for s in ("Left", "Right") for b in ("UpLeg", "Leg")]
+    return np.degrees(Rotation.from_matrix(np.swapaxes(W[:-1, legs], -1, -2) @ W[1:, legs]).magnitude()).max()
+
+
+def test_foot_lock_pins_planted_feet():
+    W, hip = _standing(60)
+    lift = slice(25, 35)  # left foot off the floor for a third of a second: two plants on that side
+    W[lift, bvh.NAMES.index("LeftUpLeg")] = Rotation.from_euler("x", -70, degrees=True).as_matrix()
+    W2, hip2, st = bvh.lock_feet(W, hip, 30)
+    assert st["plants"] == 3
+    heel = bvh._contacts(W2, hip2)[:, 2]  # right heel: planted the whole clip, hips slid 6 cm
+    assert np.ptp(heel[:, [0, 2]], axis=0).max() < 0.005
+    legs = [bvh.NAMES.index(s + b) for s in ("Left", "Right") for b in ("UpLeg", "Leg")]
+    keep = [k for k in range(len(bvh.BONES)) if k not in legs]
+    assert np.array_equal(W2[:, keep], W[:, keep])  # only thighs and shins turn
+    assert np.allclose(W2[28:32, legs[:2]], W[28:32, legs[:2]])  # the lifted foot is left alone
+    assert _leg_max_deg(W2) < _leg_max_deg(W) + 1  # no knee pops on top of the lift itself
+
+
+def test_foot_lock_lowers_hips_out_of_reach():
+    W, hip = _standing(60, knee_deg=2, slide=0.1)  # nearly straight legs: feet pinned 5 cm out end up beyond reach
+    W2, hip2, st = bvh.lock_feet(W, hip, 30)
+    assert st["hip_drop_cm_max"] > 0.2 and st["clamped_frames"] == 0 and (hip2[:, 1] <= hip[:, 1] + 1e-9).all()
+    assert np.ptp(bvh._contacts(W2, hip2)[:, 2][:, [0, 2]], axis=0).max() < 0.01
+    assert _leg_max_deg(W2) < 5
+
+
+def test_foot_lock_rolls_over_the_ball():
+    W, hip = _standing(60, slide=0)
+    f = bvh.NAMES.index("LeftFoot")  # left heel rises to 25 deg about the ankle, toes down
+    W[:, f] = Rotation.from_euler("x", np.r_[np.zeros(20), np.linspace(0, 25, 40)][:, None], degrees=True).as_matrix()
+    ball_before = bvh._contacts(W, hip)[:, 1]
+    W2, hip2, _ = bvh.lock_feet(W, hip, 30)
+    ball = bvh._contacts(W2, hip2)[:, 1]
+    up = np.flatnonzero(bvh._contacts(W2, hip2)[:, 0, 1] - ball[:, 1] > 0.02)  # frames standing on the ball
+    assert len(up) > 15 and np.ptp(ball_before[up], axis=0).max() > 0.02
+    assert np.ptp(ball[up], axis=0).max() < 0.006  # the ball stays on its spot while the heel lifts
+
+
+def test_camera_focal_order(tmp_path):
+    from motion import camera
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    (tmp_path / "takes.csv").write_text("name,original,focal_px\nother,,1\nclip_t01,,1520.5\n")
+    assert camera.focal(raw / "clip_t01.mov", (1080, 1920), 999)["focal_px"] == 999
+    assert camera.focal(raw / "clip_t01.mov", (1080, 1920))["focal_px"] == 1520.5
+    assert camera.focal(raw / "new.mov", (1080, 1920)) == {"focal_px": 2202.9, "source": "sam_default"}
+
+
+def test_camera_calibrate_synthetic_board(tmp_path):
+    import cv2
+    from motion import camera
+    W, H, f = 640, 480, 700.0
+    K = np.array([[f, 0, W / 2], [0, f, H / 2], [0, 0, 1]])
+    out = cv2.VideoWriter(str(tmp_path / "board.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), 10, (W, H))
+    for k in range(8):  # a 10x7-square board (9x6 inner corners), tilted differently in each frame
+        img = np.full((H, W, 3), 255, np.uint8)
+        rv, tv = np.array([0.3 * np.sin(k), 0.3 * np.cos(k), 0.1 * k]), np.array([-4.5, -3.5, 16 + k % 3])
+        for i in range(-1, 9):
+            for j in range(-1, 6):
+                if (i + j) % 2 == 0:
+                    sq = np.array([[i, j, 0], [i + 1, j, 0], [i + 1, j + 1, 0], [i, j + 1, 0]], float)
+                    cv2.fillConvexPoly(img, cv2.projectPoints(sq, rv, tv, K, None)[0].reshape(-1, 2).round().astype(np.int32), (0, 0, 0))
+        out.write(cv2.GaussianBlur(img, (3, 3), 0))
+    out.release()
+    r = camera.calibrate(tmp_path / "board.mp4", every=1)
+    assert r["frames_used"] >= 6 and abs(r["focal_px"] / f - 1) < 0.02, r

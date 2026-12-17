@@ -16,7 +16,7 @@
 
   모든 모션 스크립트와 Studio의 모션 하위 프로세스는 이 파일의 환경 변수로 실행한다.
   - **Blender는 반드시 `scripts/blender.sh`로 부른다.** macOS Blender는 사용자 폴더 설정과 상관없이 `~/.thumbnails`를 만들어서, 이 스크립트가 HOME을 `envs/home`으로 돌린다. Studio는 `scripts/motion.sh`를 부르고, 그 안의 변환이 이 스크립트를 쓴다(Blender 위치를 바꿀 때는 환경 변수 `VN_BLENDER`).
-  - **잠금 파일로 환경을 다시 만들 때**는 `uv pip install --no-deps --no-sources -r <lock>`로 설치하고, detectron2만 `--no-build-isolation`으로 따로 넣는다. MoGe의 pyproject가 torch를 CUDA 전용 저장소로 고정하고, 리눅스 전용 의존성(triton)을 선언하기 때문이다.
+  - **잠금 파일로 환경을 다시 만들 때**는 `uv pip install --no-deps --no-sources -r <lock>`로 설치하고, detectron2만 `--no-build-isolation`으로 따로 넣는다. MoGe의 pyproject가 torch를 CUDA 전용 저장소로 고정하고, 리눅스 전용 의존성(triton)을 선언하기 때문이었다(MoGe는 2026-12-17에 잠금 파일에서 뺐다).
   - 2026-11-13 정리 완료: Mac의 `~/.cache/{uv,huggingface,torch,clip}`, `~/.local/share/uv`, Homebrew uv, Blender·Unity가 만든 폴더와 설정을 지웠다. MoMask·SAM 환경은 T7 Python으로 다시 만들어 같은 결과를 확인했다.
 
   Unity 임포트 검증은 forge에서 한다. Mac Unity는 `~/Library`에 캐시를 남기기 때문이다.
@@ -187,10 +187,14 @@
 
 **구현 결과 (2026-11-15, 브랜치 `feat/motion`, 오케스트레이터가 0단계 시험 코드를 옮김).** 아래 원래 계획과 다른 점만 적는다.
 - 실행: `scripts/motion.sh run <영상> <이름> --source … --choreo … [--start 초 --duration 초 --pick x,y --smooth light|strong|off --in-place]`, 보정만 바꿀 때 `scripts/motion.sh export <이름> --smooth strong`(추정 없이 3초). 결과는 `output/motion/<이름>/`(`src.mp4`, `guide_audio.wav`, `frames/`, `source.json`, `<이름>_<보정>.bvh/.fbx/.motion.json`)와 `output/motion/reference_tpose.fbx`.
+- **카메라 초점 거리 (2026-12-17, MoGe-2 제거)**: MoGe-2 가중치가 2026-12-11에 CC BY-NC-SA 4.0(비상업)으로 바뀌고 원래 HF 저장소에서 지워졌다(그 뒤로 온라인 `run`이 404로 멈췄다). 그래서 화각을 추정하지 않고 초점 거리(픽셀)를 넣는다. 순서: `run --focal-px F` → 원본 영상 옆이나 한 단계 위 폴더의 `takes.csv`에서 `name`(또는 `original`)이 영상 이름과 같은 행의 `focal_px` → SAM 3D Body 기본값(화면 대각선 픽셀). 쓴 값과 출처는 `source.json`과 `.motion.json`의 `camera {focal_px, source}`에 남는다. 폰·해상도·모드(광각/망원, 손떨림 보정 등)마다 한 번 체커보드 영상을 찍어 `envs/sam3d/bin/python -s -m motion.camera 영상.mov --board 9x6`으로 잰다(OpenCV calibrateCamera, 안쪽 교차점 수, 판을 여러 각도로 기울여 찍는다). 출력의 `focal_px`를 `takes.csv`에 적는다. 이제 MoGe를 받거나 읽는 코드가 없어 `HF_HUB_OFFLINE` 없이 온라인으로 돈다. `models/motion/hf-cache`에 받아 둔 MoGe 가중치는 지우지 않았다(쓰지 않음).
+- **내보내기 이름과 규칙 (2026-12-17)**: `<이름>_<보정>[_inplace][_footlock].bvh/.fbx/.motion.json`. 루트 모션판은 예전 이름 그대로이고, `--in-place`판과 `--foot-lock`판은 이름이 달라 서로 덮어쓰지 않는다. `run`·`export`의 `--both`는 루트판과 제자리판을 함께 내보낸다. 게임 클립 규칙: 걷기·대기는 제자리(`_inplace`), 공격 스텝은 루트 모션(이름에 접미사 없음). 어느 쪽을 쓸지는 프로그래머가 고르도록 `--both`로 둘 다 넘긴다.
+- **발 고정 `--foot-lock` (기본 꺼짐, 2026-12-17)**: 디딘 발의 미끄러짐을 줄인다. 디딤 = 체중을 받는 점(뒤꿈치, 뒤꿈치가 발볼보다 1.5 cm 넘게 뜨면 발볼)이 바닥에서 3 cm 안이고 0.4 m/s 미만으로 약 0.13초 넘게 머무는 구간(약 0.13초 미만의 높이 잡음은 디딤을 끊지 않음). 그 점을 디딤 동안 한 자리에 두고(디딤 도중 뒤꿈치 → 발볼로 넘어가면 넘어가는 순간의 자리를 이어받음), 발은 회전을 그대로 둔 채 통째로 옮긴다. 옮기는 거리는 최대 5 cm로, 그보다 멀리 벗어난 발(추정 흔들림이나 끌기)은 넘는 만큼 천천히 미끄러진다. 보정은 약 0.13초(큰 보정은 0.3 m/s 이하가 되게 더 길게)에 걸쳐 들어오고 빠지며, 다음 디딤과 겹치면 바로 이어진다. 목표가 다리 길이 밖이면 엉덩이를 필요한 만큼만(부드럽게) 내리고, 그 구간은 두 다리 모두 IK로 풀어 들린 발이 같이 가라앉지 않게 한다. 무릎은 허벅지 앞(+Z) 쪽으로 굽는 2-본 IK(UpLeg·Leg만 돌림)이다. 실제 클립에서 허벅지 +Z와 무릎이 굽는 방향의 차이는 중앙값 2°, 최대 7.5°다. 다른 뼈는 바뀌지 않는다. 실제 클립 6개(춤 4, 오너 fist 루트판·제자리판, 2026-12-17): 디딤 중 발 속도 평균 0.09–0.20 → 0.02–0.12 m/s, 다리 프레임 간 최대 회전은 춤 4개에서 그대로(+0.4° 이하), 오너 fist 루트판 2.1 → 3.9°(여러 프레임에 고르게 퍼짐), 엉덩이 최대 2.5 cm 내림, 다리 길이로 자른 프레임 0. 제자리판에서는 몸이 움직이지 않으니 발이 몸 이동만큼 미끄러지는 것이 정상이고, 그런 발(0.4 m/s 이상)은 디딤으로 잡지 않는다. `.motion.json`의 `cleanup.foot_lock`에 기록한다.
+- `run`·`export`의 `--no-collapse-filter`는 기본 활성인 무너진 프레임 대체를 끈다 (원본 `frames/*.npz`는 바꾸지 않음). 대체 기준: 카메라 거리가 비유한·0 이하, 사람 상자 넓이 0, 또는 약 1초 중앙값의 1.5배 초과·1/1.5 미만(정상 클립 9개는 최대 1.19배, 오너 punch의 무너짐 시작 프레임은 1.9배라 2배 기준에서 놓쳤다, 2026-12-17).
 - 파일: `motion/estimate.py`(SAM 3D Body, `--pick`·IoU 추적), `motion/bvh.py`(리타겟·평활 프리셋·바닥·BVH 쓰기), `motion/provenance.py`(등급·손 등급), `motion/cli.py`, `scripts/motion.sh`, `scripts/blender/bvh_to_fbx.py`, `config/motion_licenses.json`, `motion/requirements.lock`·`motion/sam3d-apple-silicon.patch`(환경 재현용), `tests/motion/test_motion.py`.
 - 평활 프리셋: `light`(5프레임 중앙값 + 가우시안 0.75프레임, 기본) / `strong`(1.5프레임) / `off`. 손가락은 2배. One-Euro 대신 0단계에서 검증한 방식을 썼다.
-- 환경은 `envs/motion`을 새로 만들지 않고 0단계의 `envs/sam3d`를 쓴다. 모델 소스(sam-3d-body, MHR, MoGe, dinov3)는 `envs/src/`로 옮겼다(MoGe·MHR은 이 경로를 가리키는 편집 설치).
-- 하지 않은 것: 모듈 분할(skeleton/retarget/cleanup은 `bvh.py` 하나), SMPL-24 입력, 발 고정(2-본 IK), 루프 블렌딩, 프레임레이트 변환, `setup_motion_env.sh`(잠금 파일·패치만 저장소에 둠, 새 설치는 시험 안 함), 손 상자 64px 이하 프레임의 손가락 유지(「소스 영상 품질 규칙」 4번).
+- 환경은 `envs/motion`을 새로 만들지 않고 0단계의 `envs/sam3d`를 쓴다. 모델 소스(sam-3d-body, MHR, MoGe, dinov3)는 `envs/src/`로 옮겼다(MoGe·MHR은 이 경로를 가리키는 편집 설치). MoGe는 2026-12-17부터 쓰지 않는다(아래 「카메라 초점 거리」).
+- 하지 않은 것: 모듈 분할(skeleton/retarget/cleanup은 `bvh.py` 하나), SMPL-24 입력, 발 고정(2-본 IK, 2026-12-17 `--foot-lock`으로 추가), 루프 블렌딩, 프레임레이트 변환, `setup_motion_env.sh`(잠금 파일·패치만 저장소에 둠, 새 설치는 시험 안 함), 손 상자 64px 이하 프레임의 손가락 유지(「소스 영상 품질 규칙」 4번).
 - 확인: pytest 7개 통과(BVH 왕복 오차 1e-4 이하, 프리셋 순서, 1프레임 튐 제거, 빠진 프레임 반복, 휴식 자세 변환, 등급, 손 등급). 4K 안무 프레임에서 시험 코드와 BVH가 0.0까지 같다. 3초 구간 `run` 전체 4분 26초. forge Unity 6000.3: 기준 아바타 `isValid && isHuman`, 클립 2개 아바타 유효, 길이 29.988초·23.976fps가 `.motion.json`과 일치, 재생 시 몸 방향이 원본과 맞음.
 
 - **새 파일** (모두 별도 환경에서 실행)

@@ -24,6 +24,14 @@
         "https://github.com/EricGuo5513/momask-codes/blob/main/LICENSE"
       ],
       "checked": "2026-12-17"
+    },
+    "moge2": {
+      "level": "no",
+      "removed": "2026-12-17",
+      "summary": "MoGe-2(카메라 화각 추정) 가중치: CC BY-NC-SA 4.0, 비상업 전용. 2026-12-17 모션 경로에서 뺐다. 초점 거리는 --focal-px·takes.csv focal_px·SAM 기본값(motion/camera.py)",
+      "clause": "Ruicheng/moge-2-vitl-normal 2026-12-11 커밋: \"Remove weights and redirect to microsoft/moge-2-vitl-normal (CC BY-NC-SA 4.0)\"; 모델 카드: non-commercial use only",
+      "url": ["https://huggingface.co/microsoft/moge-2-vitl-normal", "https://huggingface.co/Ruicheng/moge-2-vitl-normal"],
+      "checked": "2026-12-17"
     }
   }
 }
