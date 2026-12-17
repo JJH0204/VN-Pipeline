@@ -166,10 +166,12 @@ def lock_feet(W, hip, fps):
     of the floor (its T-pose height) and moves under 0.4 m/s for at least ~0.13 s. The weight-bearing point is the heel,
     or the ball once the heel is 1.5 cm above it (the foot rolls over the ball); that point stays on its spot, and a
     point taking over the weight mid-plant keeps the spot it has at the switch.
-    The foot keeps its world rotation and moves as a whole so that point sits on the spot; the correction fades in and
-    out over ~0.13 s. Where the ankle is then out of the leg's reach the hips come down just enough (smoothed) instead
-    of snapping the knee straight. UpLeg and Leg turn by the smallest rotations that put knee and ankle on target, the
-    knee in its own bend plane; no other bone changes."""
+    Gaps under ~0.13 s (height noise) do not split a plant. The foot keeps its world rotation and moves as a whole so
+    that point sits on the spot (moving it at most 5 cm); the correction fades in and out over ~0.13 s (longer for a big one: at most
+    0.3 m/s), or blends straight into the next plant where the fades would overlap. Where the ankle is then out of the leg's reach (or of the input's own stretch) the hips
+    come down just enough (smoothed) instead of snapping the knee straight, and both legs are solved there so a free
+    foot does not sink with them. UpLeg and Leg turn by the smallest rotations that put knee and ankle on target, the
+    knee bending towards the thigh's front; no other bone changes."""
     W, hip = W.copy(), hip.copy()
     C = _contacts(W, hip)
     h = C[..., 1] - _contacts(np.repeat(np.eye(3)[None, None], len(BONES), 1), [[0, rest()[0][1, 1], 0]])[..., 1]
@@ -182,25 +184,40 @@ def lock_feet(W, hip, fps):
         ball = h[:, 2 * i] - h[:, 2 * i + 1] > 0.015
         p = np.where(ball, 2 * i + 1, 2 * i)  # weight-bearing contact point per frame
         on = (h[t, p] < 0.03) & (v[t, p] < 0.4)
-        off, w = np.zeros((T, 3)), np.zeros(T)
+        for a, b in _runs(~on):  # a frame or two of height noise does not split a plant
+            if 0 < a and b < T and b - a < n:
+                on[a:b] = True
+        plants = []
         for a, b in _runs(on):
             if b - a < n:
                 continue
-            stats["plants"] += 1
-            cuts = [a, *(a + 1 + np.flatnonzero(ball[a + 1:b] != ball[a:b - 1])), b]
+            cuts, off = [a, *(a + 1 + np.flatnonzero(ball[a + 1:b] != ball[a:b - 1])), b], np.zeros((b - a, 3))
             for s_, e in zip(cuts, cuts[1:]):  # a point taking over the weight keeps the spot it has at the switch
                 P = C[np.arange(s_, e), p[s_:e]]
-                off[s_:e] = (P.mean(0) if s_ == a else C[s_, p[s_]] + off[s_ - 1]) - P
-            w[a:b] = 1
-            for k in range(1, n + 1):  # fade out around the plant, holding the correction of its edge frame
-                for s_, e in ((a - k, a), (b - 1 + k, b - 1)):
-                    if 0 <= s_ < T and w[s_] < 1 - k / (n + 1):
-                        w[s_], off[s_] = 1 - k / (n + 1), off[e]
-        legs.append((u, l, f, X[:, f] + off * w[:, None], w > 0))
+                off[s_ - a:e - a] = (P.mean(0) if s_ == a else C[s_, p[s_]] + off[s_ - a - 1]) - P
+            # shortcut: a foot that strays over 5 cm from its spot keeps the excess as a slow slide (estimator drift or a
+            # shuffle); holding it all made the release a fast knee dip (owner fist f104). Split such plants if it shows.
+            off *= np.minimum(1, 0.05 / np.maximum(np.linalg.norm(off, axis=1), 1e-9))[:, None]
+            ramp = [max(n, int(np.ceil(np.linalg.norm(o) * fps / 0.3))) for o in (off[0], off[-1])]  # <= 0.3 m/s
+            plants.append((a, b, off, *ramp))
+        stats["plants"] += len(plants)
+        # the correction goes linearly from a plant's edge to zero, or straight to the next plant if their ramps overlap
+        x, y = [], []
+        for k, (a, b, off, r_in, r_out) in enumerate(plants):
+            if k == 0 or a - plants[k - 1][1] > plants[k - 1][4] + r_in:
+                x, y = x + [a - r_in - 1], y + [np.zeros(4)]
+            x, y = x + list(range(a, b)), y + [np.r_[o, 1] for o in off]
+            if k == len(plants) - 1 or plants[k + 1][0] - b > r_out + plants[k + 1][3]:
+                x, y = x + [b + r_out], y + [np.zeros(4)]
+        y = np.array(y).reshape(-1, 4)  # correction xyz, and 1 where the leg is solved
+        corr = np.stack([np.interp(t, x, y[:, j]) for j in range(4)], 1) if x else np.zeros((T, 4))
+        legs.append((u, l, f, X[:, f] + corr[:, :3], corr[:, 3] > 0))
     # hips down where a target is out of reach: the drop that brings the hip joint back within reach of it
     drop = np.zeros(T)
     for u, l, f, tg, sel in legs:
-        reach = 0.995 * (np.linalg.norm(pos[l] - pos[u]) + np.linalg.norm(pos[f] - pos[l]))
+        # a leg the input already holds straighter than that is fine as it is: only the extra stretch counts
+        L = np.linalg.norm(pos[l] - pos[u]) + np.linalg.norm(pos[f] - pos[l])
+        reach = np.clip(np.linalg.norm(X[:, f] - X[:, u], axis=1), 0.98 * L, 0.998 * L)
         d = tg - X[:, u]
         r = np.linalg.norm(d[:, [0, 2]], axis=1)
         need = -d[:, 1] - np.sqrt(np.maximum(reach ** 2 - r ** 2, 0))
@@ -210,6 +227,7 @@ def lock_feet(W, hip, fps):
     X = _fk(W, hip)
     stats["hip_drop_cm_max"], stats["clamped_frames"] = round(float(drop.max()) * 100, 1), 0
     for u, l, f, tg, sel in legs:
+        sel = sel | (drop > 0)  # lowered hips: a free foot keeps its place too, not sinking with them
         l1, l2 = np.linalg.norm(pos[l] - pos[u]), np.linalg.norm(pos[f] - pos[l])
         H, K = X[:, u], X[:, l]
         d = np.linalg.norm(tg - H, axis=1)
@@ -217,7 +235,9 @@ def lock_feet(W, hip, fps):
         stats["clamped_frames"] += int((sel & (dc != d)).sum())
         tg = H + (tg - H) / d[:, None] * dc[:, None]
         axis = (tg - H) / dc[:, None]
-        pole = W[:, u] @ [0, 0, 1]  # the knee bends towards the front of the thigh (a geometric pole flips near straight)
+        # the knee bends towards the thigh's front (+Z): within 2 deg (median, max 7.5) of the knee's own bend direction
+        # on real clips, and unlike the knee's own offset it stays defined on a straight leg
+        pole = W[:, u] @ [0, 0, 1]
         pole -= (pole * axis).sum(1, keepdims=True) * axis
         pole /= np.linalg.norm(pole, axis=1, keepdims=True)
         x = (l1 ** 2 - l2 ** 2 + dc ** 2) / (2 * dc)

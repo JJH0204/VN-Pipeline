@@ -167,9 +167,9 @@ def test_foot_lock_pins_planted_feet():
 
 
 def test_foot_lock_lowers_hips_out_of_reach():
-    W, hip = _standing(60, knee_deg=2, slide=0.2)  # nearly straight legs: the pinned feet end up beyond reach
+    W, hip = _standing(60, knee_deg=2, slide=0.1)  # nearly straight legs: feet pinned 5 cm out end up beyond reach
     W2, hip2, st = bvh.lock_feet(W, hip, 30)
-    assert st["hip_drop_cm_max"] > 0.5 and st["clamped_frames"] == 0 and (hip2[:, 1] <= hip[:, 1] + 1e-9).all()
+    assert st["hip_drop_cm_max"] > 0.2 and st["clamped_frames"] == 0 and (hip2[:, 1] <= hip[:, 1] + 1e-9).all()
     assert np.ptp(bvh._contacts(W2, hip2)[:, 2][:, [0, 2]], axis=0).max() < 0.01
     assert _leg_max_deg(W2) < 5
 
