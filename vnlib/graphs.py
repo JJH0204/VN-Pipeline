@@ -15,7 +15,8 @@ JobSpec (dict):
   hires, face, hands   품질 단계 on/off (기본 True)
   upscale     스프라이트 2배 업스케일
   raw         True면 품질 태그/기본 네거티브 자동 추가 안 함 (prompt 모드)
-  name        bg·pixel 파일 이름 / icon 세트(폴더) 이름
+  cutout      True면 배경을 지운 투명 PNG로 저장 (prompt 모드)
+  name        prompt·bg·pixel 파일 이름 / icon 세트(폴더) 이름
   pixel       pixel 모드 옵션 {"subject": "character"|"object"|"scene", "width": 도트 크기(16~512 — 투명이면 대상에 맞춰
               자른 뒤 긴 변, 불투명(배경)이면 가로),
               "colors": 팔레트 색 수(2~256), "dither": "none"|"bayer-2"|"bayer-4"|"floyd-steinberg",
@@ -625,7 +626,9 @@ def build(job, presets=None, settings=None):
         seeds = seeds_for(job, count)
         for i, s in enumerate(seeds):
             img, _, _ = ctx.render(pos, ng, w, h, s, job, tag=f" ({i + 1}/{count})" if count > 1 else "")
-            save(img, f"prompt/{day}_{preset_name}_seed{s}")
+            if job.get("cutout"):  # 배경 제거 (투명 PNG) — 도트 후처리(vn.py px)의 입력
+                img = ctx.cut_out(img)
+            save(img, f"prompt/{safe_name(job.get('name'), day)}_{preset_name}_seed{s}")
         summary = text[:60]
 
     elif mode == "concept":
