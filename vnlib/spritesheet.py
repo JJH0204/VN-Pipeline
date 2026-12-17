@@ -55,6 +55,17 @@ THIGH, SHIN = 0.24, 0.23
 UPPER, FORE = 0.15, 0.14
 GROUND = 0.95         # 칸 안의 바닥선 (세로 비율)
 FIG_H = 0.86          # 서 있을 때 키가 칸 높이에서 차지하는 비율
+HEAD = 1.0            # 머리 배율 (set_heads 가 바꿈)
+
+
+def set_heads(heads):
+    """SD(2~4등신) 뼈대로 바꾼다: 머리가 커지고 목이 없어지고 몸통·팔다리가 짧아진다. 프로세스 전체에 적용 (vn.py pose row --heads).
+    기본 뼈대는 약 7등신. 실측: 7등신 뼈대에 'chibi' 태그만 붙이면 뼈대가 이겨 6등신으로 나온다."""
+    global HEAD, TORSO, THIGH, SHIN, UPPER, FORE
+    if not 2 <= heads <= 4:
+        raise SheetError("--heads 는 2~4")
+    HEAD, body = 7 / heads, 1 - 1 / heads
+    TORSO, THIGH, SHIN, UPPER, FORE = body * 0.55, body * 0.23, body * 0.22, body * 0.2, body * 0.18
 
 ZERO = {"torso": 0.0, "thR": 0.0, "thL": 0.0, "knR": 0.0, "knL": 0.0, "arR": 8.0, "arL": 8.0,
         "elR": 10.0, "elL": 10.0, "abR": 6.0, "abL": 6.0, "fall": 0.0, "bob": 0.0, "head": 0.0}
@@ -160,6 +171,7 @@ def skeleton(a):
     hf = (0.0, -math.sin(hd), math.cos(hd))               # 얼굴 앞 방향
 
     def at(base, lat=0.0, up=0.0, fwd=0.0):
+        lat, up, fwd = lat * HEAD, (up - 0.05) * HEAD + 0.05 / HEAD, fwd * HEAD  # 0.05 = 목 길이: 머리가 클수록 짧아진다
         return (base[0] + lat, base[1] + up * hu[1] + fwd * hf[1], base[2] + up * hu[2] + fwd * hf[2])
 
     sh_r = (-SHOULDER_W, neck[1] - 0.01, neck[2])
@@ -314,3 +326,35 @@ def row_map(motion, direction, frames, style="standard"):
     kp = row_keypoints(motion, direction, frames)
     key = hashlib.sha1(json.dumps([kp, W, H, style], sort_keys=True).encode()).hexdigest()[:12]
     return _write_map(kp, W, H, style, f"{motion}_{direction}_{frames}f_{style}_{key}.png"), (W, H)
+
+
+# ---------------------------------------------------------------------- 포즈 라이브러리용 줄 (vn.py pose row)
+TURNAROUND = [("idle", d, 0.0) for d in ("down", "right", "up")]  # 기준 디자인: 정면·옆·뒤를 한 장에
+
+
+def row_cells(motion, direction, frames, base=False):
+    """한 줄의 칸 목록 [(동작, 방향, t)]. base면 맨 앞에 서 있는 기준 프레임을 붙인다 —
+    모든 줄의 첫 칸이 같은 자세라야 줄끼리 캐릭터 크기를 비교해 맞출 수 있다 (vn.py px sprite)."""
+    if motion not in MOTIONS:
+        raise SheetError(f"알 수 없는 동작입니다: {motion}")
+    if direction not in DIRECTIONS:
+        raise SheetError(f"알 수 없는 방향입니다: {direction}")
+    return [("idle", direction, 0.0)] * bool(base) + [(motion, direction, t) for t in times(motion, frames)]
+
+
+def cells_pose(cells, cell_w=288):
+    """칸 목록 → (키포인트, (W, H)) — poselib.save_pose에 넘길 한 줄 포즈. 배율은 줄 전체가 같다."""
+    scale = FIG_H
+    for m, d, t in cells:  # row_scale과 같은 규칙: 칸보다 넓어지는 프레임(누운 자세)이 있으면 줄 전체를 같이 줄인다
+        pts, a = _screen(m, d, t)
+        mid = _mid(pts, a)
+        scale = min(scale, 0.46 * CELL_ASPECT / (max(abs(q[0] - mid) for q in pts) + 0.04))
+    n, ch = len(cells), int(cell_w / CELL_ASPECT)
+    W, H = cell_w * n, max(ch, poselib.MIN_SIDE)
+    if W > poselib.MAX_SIDE:
+        raise SheetError(f"칸이 너무 많습니다 ({n}칸 × {cell_w}px > {poselib.MAX_SIDE}px)")
+    people = []
+    for i, (m, d, t) in enumerate(cells):
+        people.append({"body": [[(i + p[0]) / n, (p[1] * ch + (H - ch) / 2) / H] if p else None
+                                for p in frame_points(m, d, t, scale)]})
+    return {"people": people}, (W, H)

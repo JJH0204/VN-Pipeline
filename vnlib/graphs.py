@@ -15,7 +15,8 @@ JobSpec (dict):
   hires, face, hands   품질 단계 on/off (기본 True)
   upscale     스프라이트 2배 업스케일
   raw         True면 품질 태그/기본 네거티브 자동 추가 안 함 (prompt 모드)
-  name        bg·pixel 파일 이름 / icon 세트(폴더) 이름
+  cutout      True면 배경을 지운 투명 PNG로 저장 (prompt 모드)
+  name        prompt·bg·pixel 파일 이름 / icon 세트(폴더) 이름
   pixel       pixel 모드 옵션 {"subject": "character"|"object"|"scene", "width": 도트 크기(16~512 — 투명이면 대상에 맞춰
               자른 뒤 긴 변, 불투명(배경)이면 가로),
               "colors": 팔레트 색 수(2~256), "dither": "none"|"bayer-2"|"bayer-4"|"floyd-steinberg",
@@ -44,7 +45,8 @@ from . import characters as chars
 from . import modelinfo
 from . import pose as poselib
 from . import spritesheet as sheetlib
-from .config import SIZES, find_model, load_presets, load_settings, normalize_loras
+from .config import (SIZES, find_model, load_presets, load_projects, load_settings, load_styles, noncommercial,
+                     normalize_loras)
 
 MODES = ("prompt", "concept", "sprite", "cg", "bg", "pixel", "icon", "sheet")
 NO_PEOPLE_MODES = ("bg", "pixel", "icon", "sheet")  # 포즈 지정·얼굴/손 보정을 쓰지 않는 모드 (sheet는 자체 포즈 맵)  # 포즈·얼굴/손 보정을 쓰지 않는 모드
@@ -165,8 +167,9 @@ class Graph:
 class Ctx:
     """모델/CLIP/VAE와 디텍터·업스케일러를 한 번만 로드해서 재사용"""
 
-    def __init__(self, g, preset_name, preset, extra_loras, settings):
+    def __init__(self, g, preset_name, preset, extra_loras, settings, style=None):
         self.g, self.name, self.p, self.s = g, preset_name, preset, settings
+        self.style = style or {}  # config/styles.json 항목: pos는 프롬프트 맨 앞, neg는 네거티브 맨 뒤
         ck = g.add("CheckpointLoaderSimple", "모델 로드", ckpt_name=preset["ckpt"])
         m, clip = g.out(ck, 0), g.out(ck, 1)
         merged = {}  # 같은 LoRA가 프리셋·캐릭터·작업에 중복되면 한 번만 (나중 것의 강도 우선)
@@ -184,10 +187,10 @@ class Ctx:
         self.pose = None  # resolve_pose() 결과 — 있으면 1차 생성에만 ControlNet 적용
 
     def pos(self, *parts):
-        return join(*parts, self.p.get("quality", ""))
+        return join(self.style.get("pos", ""), *parts, self.p.get("quality", ""))
 
     def neg(self, *parts):
-        return join(self.p.get("negative", ""), *parts)
+        return join(self.p.get("negative", ""), *parts, self.style.get("neg", ""))
 
     def _once(self, key, fn):
         if key not in self._cache:
@@ -561,6 +564,20 @@ def _character(job, required):
     return chars.load(cid)
 
 
+def sale_check(settings, preset_name, preset, loras, controlnet=None):
+    """판매용 모드(기본 켜짐)면 비상업 모델(체크포인트·LoRA·ControlNet)이 하나라도 끼는 생성을 거부"""
+    if not settings.get("sale_mode", True):
+        return
+    bad = [f"체크포인트 {preset.get('ckpt')} (프리셋 '{preset_name}')"] if noncommercial(preset.get("ckpt")) else []
+    bad += [f"LoRA {lo['name']}" for lo in normalize_loras(preset.get("loras")) + normalize_loras(loras)
+            if noncommercial(lo["name"])]
+    if controlnet and noncommercial(controlnet):
+        bad.append(f"ControlNet {controlnet}")
+    if bad:
+        raise JobError("판매용 모드에서는 비상업 모델을 쓸 수 없습니다: " + ", ".join(bad)
+                       + ". 다른 프리셋·모델을 고르거나, 시안용이면 모델·LoRA 탭 › 전역 설정에서 판매용 모드를 끄세요.")
+
+
 # ---------- 메인 빌드 ----------
 def build(job, presets=None, settings=None):
     presets = presets or load_presets()
@@ -570,23 +587,36 @@ def build(job, presets=None, settings=None):
         raise JobError(f"알 수 없는 모드: {mode}")
     count = max(1, min(int(job.get("count") or 1), 32))
     c = _character(job, required=mode in ("concept", "sprite", "cg"))
+    styles = load_styles()
+    style = styles.get(job.get("style") or "")
+    if job.get("style") and styles and style is None:
+        raise JobError(f"알 수 없는 스타일입니다: {job['style']} (가능: {', '.join(styles)})")
+    style = style or {}  # 스타일 파일이 없으면 스타일 지정은 무시 (예전과 같은 생성)
+    project = job.get("project") or ""
+    if project and project not in load_projects():
+        raise JobError(f"게임(프로젝트)을 찾을 수 없습니다: {project} (profiles/{project}.json)")
 
-    preset_name = job.get("preset") or (c or {}).get("model") or settings["default_preset"]
+    preset_name = job.get("preset") or style.get("preset") or (c or {}).get("model") or settings["default_preset"]
     if preset_name not in presets:
         raise JobError(f"프리셋을 찾을 수 없음: {preset_name}")
     preset = presets[preset_name]
-    extra_loras = normalize_loras((c or {}).get("loras")) + normalize_loras(job.get("loras"))
+    extra_loras = (normalize_loras((c or {}).get("loras")) + normalize_loras(style.get("loras"))
+                   + normalize_loras(job.get("loras")))
 
     pose_cfg = resolve_pose(job, settings, preset_name, preset) if mode not in NO_PEOPLE_MODES else None
+    sheet_cn = (settings.get("pose_model") or poselib.DEFAULT_CONTROLNET) if mode == "sheet" else None
+    sale_check(settings, preset_name, preset, extra_loras, (pose_cfg or {}).get("model") or sheet_cn)
 
     g = Graph()
-    ctx = Ctx(g, preset_name, preset, extra_loras, settings)
+    ctx = Ctx(g, preset_name, preset, extra_loras, settings, style)
     ctx.pose = pose_cfg
     text, extra_neg = (job.get("prompt") or "").strip(), (job.get("negative") or "").strip()
     day = time.strftime("%m%d")
     prefixes = []
 
     def save(img, prefix):
+        if project:  # 게임별 폴더: output/<게임>/<종류>/…
+            prefix = f"{project}/{prefix}"
         prefixes.append(prefix)
         ctx.save(img, prefix)
 
@@ -603,13 +633,15 @@ def build(job, presets=None, settings=None):
         if c:
             pos, ng = char_pos(ctx, c, text), char_neg(ctx, c, extra_neg)
         elif job.get("raw"):
-            pos, ng = text, extra_neg
+            pos, ng = join(style.get("pos", ""), text), join(extra_neg, style.get("neg", ""))
         else:
             pos, ng = ctx.pos(text), ctx.neg(extra_neg)
         seeds = seeds_for(job, count)
         for i, s in enumerate(seeds):
             img, _, _ = ctx.render(pos, ng, w, h, s, job, tag=f" ({i + 1}/{count})" if count > 1 else "")
-            save(img, f"prompt/{day}_{preset_name}_seed{s}")
+            if job.get("cutout"):  # 배경 제거 (투명 PNG) — 도트 후처리(vn.py px)의 입력
+                img = ctx.cut_out(img)
+            save(img, f"prompt/{safe_name(job.get('name'), day)}_{preset_name}_seed{s}")
         summary = text[:60]
 
     elif mode == "concept":
@@ -686,7 +718,7 @@ def build(job, presets=None, settings=None):
         sh = resolve_sheet(job)
         if not c and not text:
             raise JobError("캐릭터를 고르거나 캐릭터 외형을 입력하세요")
-        model = settings.get("pose_model") or poselib.DEFAULT_CONTROLNET
+        model = sheet_cn
         if not find_model("controlnet", model):
             raise JobError(f"스프라이트 시트는 포즈 ControlNet이 필요합니다: {model} (도움말 › 포즈 따라 그리기)")
         ck = find_model("checkpoints", preset.get("ckpt") or "")
@@ -865,6 +897,8 @@ def build(job, presets=None, settings=None):
         if job.get("pose"):
             summary += " (배경 모드는 포즈를 쓰지 않습니다)"
 
+    if style.get("label"):
+        summary = f"[{style['label']}] {summary}"
     # gen_size: size가 비어 있을 때 쓰는 생성 크기(pose.gen_size(맵 크기)) — 프런트가 [같은 설정으로 다시]에서 그대로 씀
     pose_out = (dict(pose_cfg, size=list(pose_cfg["size"]), gen_size=list(poselib.gen_size(*pose_cfg["size"])))
                 if pose_cfg else None)

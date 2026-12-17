@@ -55,5 +55,18 @@
     "negative": "nsfw, worst quality, old, early, low quality, lowres, signature, username, logo, bad hands, mutated hands, mammal, anthro, furry, ambiguous form, feral, semi-anthro",
     "loras": [],
     "note": "NoobAI eps(일반) 버전. vpred보다 다루기 쉽고 Illustrious 계열 LoRA와 잘 맞음. 상업적 이용 금지 라이선스."
+  },
+  "realvis": {
+    "label": "RealVisXL V5.0 (실사)",
+    "ckpt": "RealVisXL_V5.0_fp16.safetensors",
+    "vpred": false,
+    "sampler": "dpmpp_2m",
+    "scheduler": "karras",
+    "cfg": 5.0,
+    "steps": 40,
+    "quality": "RAW photo, photorealistic, high quality, natural lighting",
+    "negative": "nsfw, bad hands, bad anatomy, ugly, deformed, face asymmetry, eyes asymmetry, deformed eyes, deformed mouth, anime, cartoon, illustration",
+    "loras": [],
+    "note": "사진 같은 실사 그림체. 태그보다 영어 문장을 잘 알아듣는다. 원작자 권장: DPM++ 2M Karras 50단계 이상(여기선 속도 때문에 40). 라이선스 openrail++, 생성 이미지 판매 허용(Civitai 권한)."
   }
 }

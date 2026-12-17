@@ -3,8 +3,8 @@
 // 줄들은 같은 시드·캐릭터 프롬프트로 그린 뒤 배경을 지우고(선택: 도트화) 한 장의 격자 시트로 쌓는다.
 import { h, refs, lsGet, lsSet, debounce } from '../util.js';
 import { tipIcon, helpLink, toast, guardButton, withBusy } from '../ui.js';
-import { store, on, submitJob, engineBlockReason, loadCharacters, characterById } from '../store.js';
-import { presetSelect, seedInput, qualityToggles, jobMonitor, galleryGrid } from '../components.js';
+import { store, on, submitJob, engineBlockReason, loadCharacters, characterById, projectFolder } from '../store.js';
+import { presetSelect, seedInput, qualityToggles, jobMonitor, galleryGrid, stylePicker } from '../components.js';
 import { etaText, sheetGens } from '../eta.js';
 import { isPhone } from '../mobile.js';
 import { segPicker, switchToggle } from './pixel.js';
@@ -280,6 +280,7 @@ export function createSheetView() {
     preset = presetSelect({ id: 'sh-preset', allowDefault: true, onChange: changed });
     preset.set(typeof opts.preset === 'string' ? opts.preset : '');
     $.presetSlot.append(preset.el);
+    $.presetSlot.closest('.field').before(stylePicker());
     seed = seedInput({ id: 'sh-seed', onChange: refresh });
     $.seedSlot.append(seed.el);
     const off = '스프라이트 시트는 정해진 포즈를 따르고 크기가 작아 얼굴·손 보정을 하지 않습니다.';
@@ -329,7 +330,7 @@ export function createSheetView() {
     $.monitorSlot.append(monitor.el);
 
     results = galleryGrid({
-      params: { folder: 'sheets', kind: 'sheet' },
+      params: { folder: projectFolder('sheets'), kind: 'sheet' },
       pageSize: 24,
       gridClass: 'thumb-grid-wide',
       infinite: true,
@@ -337,6 +338,7 @@ export function createSheetView() {
       emptyText: '왼쪽에서 캐릭터와 동작을 고르고 [시트 생성]을 누르세요.',
     });
     $.resultsSlot.append(results.el);
+    on('project', () => results.setParams({ folder: projectFolder('sheets'), kind: 'sheet' }));
     results.reload();
     $.refresh.addEventListener('click', () => results.reload());
     refresh();

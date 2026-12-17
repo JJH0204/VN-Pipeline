@@ -3,7 +3,7 @@ import { h, refs, lsGet, lsSet, debounce, appendTags, splitTags, sizeWH, noPeopl
 import { tipIcon, tipNode, helpLink, toast, guardButton, withBusy } from '../ui.js';
 import { store, on, submitJob, engineBlockReason, characterById, presetLabel, ckptByName } from '../store.js';
 import {
-  presetSelect, loraEditor, sizePicker, seedInput, countStepper, qualityToggles, tagHelper, jobMonitor, galleryGrid,
+  presetSelect, loraEditor, sizePicker, seedInput, countStepper, qualityToggles, tagHelper, jobMonitor, galleryGrid, stylePicker,
 } from '../components.js';
 import { etaText } from '../eta.js';
 import { poseControl, poseGenSize, sizeKeyFor, sizeText, poseNameOf, poseTitle } from '../pose.js';
@@ -524,6 +524,7 @@ export function createGenerateView() {
     });
     preset.set(typeof opts.preset === 'string' ? opts.preset : '');
     $.presetSlot.append(preset.el);
+    $.presetSlot.closest('.field').before(stylePicker());
 
     lora = loraEditor({
       getPreset: () => preset.effective(),

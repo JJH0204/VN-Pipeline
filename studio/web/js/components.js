@@ -8,7 +8,7 @@ import {
 import { tipNode, toast, openMenu, emptyState, spinner, openModal, helpLink, withBusy } from './ui.js';
 import { api } from './api.js';
 import {
-  store, loraByName, presetLabel, cancelJob, retryJob, characterById, isActive, activeJobs, engineBlockReason,
+  store, on, setStyle, saleMode, NC_MARK, NC_TIP, loraByName, presetLabel, cancelJob, retryJob, characterById, isActive, activeJobs, engineBlockReason,
 } from './store.js';
 import { etaText, remainingText, jobEtaOpts } from './eta.js';
 import { poseMetaChip, jobPose } from './pose.js';
@@ -33,7 +33,8 @@ export function presetSelect(o = {}) {
   function updateNote() {
     const eff = resolve(value);
     const p = store.presets[eff];
-    const text = p ? (p.note || '') : (value ? '이 프리셋을 찾을 수 없습니다. 모델·LoRA 탭에서 확인하세요.' : '');
+    const nc = p && p.noncommercial ? (saleMode() ? '판매용 모드에서는 쓸 수 없는 비상업 프리셋입니다. 다른 프리셋을 고르세요. ' : `${NC_TIP} `) : '';
+    const text = p ? nc + (p.note || '') : (value ? '이 프리셋을 찾을 수 없습니다. 모델·LoRA 탭에서 확인하세요.' : '');
     note.textContent = text;
     note.hidden = !text;
     select.title = p ? `${p.label || eff}${p.note ? '\n' + p.note : ''}` : '';
@@ -44,7 +45,8 @@ export function presetSelect(o = {}) {
     const names = Object.keys(store.presets);
     for (const n of names) {
       const p = store.presets[n] || {};
-      select.append(h('option', { value: n }, `${p.label || n}${n === store.defaultPreset ? '  · 기본' : ''}`));
+      if (p.noncommercial && saleMode() && n !== value) continue;
+      select.append(h('option', { value: n }, `${p.label || n}${n === store.defaultPreset ? '  · 기본' : ''}${p.noncommercial ? NC_MARK : ''}`));
     }
     if (value && !names.includes(value)) select.append(h('option', { value }, `${value} (없는 프리셋)`));
     if (!allowDefault && !value && names.length) value = store.defaultPreset && names.includes(store.defaultPreset) ? store.defaultPreset : names[0];
@@ -58,6 +60,21 @@ export function presetSelect(o = {}) {
     if (onChange) onChange(value);
   });
   render();
+  // 프리셋을 정하는 그림체(「실사」 → realvis)를 고르면 따라 바꾸고, 다른 그림체로 가면 고르기 전 값으로 되돌린다
+  let beforeStyle = null;
+  on('style', () => {
+    const want = (store.styles[store.style] || {}).preset;
+    if (want && store.presets[want]) {
+      if (value === want) return;
+      if (beforeStyle === null) beforeStyle = value;
+      value = want;
+    } else if (beforeStyle !== null) {
+      value = beforeStyle;
+      beforeStyle = null;
+    } else return;
+    render();
+    if (onChange) onChange(value);
+  });
   return {
     el, select,
     get: () => value,
@@ -65,6 +82,33 @@ export function presetSelect(o = {}) {
     effective: () => resolve(value),
     refresh: render,
   };
+}
+
+// ======================= 그림체(스타일) 선택 =======================
+/** 모든 생성 탭에 같은 선택(store.style)을 보여 준다. config/styles.json이 없으면 숨김 */
+export function stylePicker() {
+  const el = h('div', { class: 'field style-picker', hidden: true });
+  function render() {
+    const names = Object.keys(store.styles);
+    el.hidden = !names.length;
+    if (!names.length) { el.replaceChildren(); return; }
+    const seg = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': '그림체' });
+    const items = [['', '기본', '그림체 태그를 더하지 않습니다 (프리셋 그대로)'],
+      ...names.map((n) => [n, store.styles[n].label || n, store.styles[n].note || ''])];
+    for (const [v, label, note] of items) {
+      const on_ = store.style === v;
+      const b = h('button', { type: 'button', class: `seg-btn${on_ ? ' active' : ''}`, role: 'radio', 'aria-checked': String(on_), 'data-style': v || 'none', title: note || null }, label);
+      b.addEventListener('click', () => setStyle(v));
+      seg.append(b);
+    }
+    const st = store.styles[store.style];
+    el.replaceChildren(h('div', { class: 'field-label' }, h('span', {}, '그림체')), seg,
+      h('div', { class: 'field-note' }, st ? `${st.note || ''} 프롬프트 앞에 붙는 태그: ${st.pos || '(없음)'}` : '프리셋 그대로 그립니다.'));
+  }
+  render();
+  on('styles', render);
+  on('style', render);
+  return el;
 }
 
 // ======================= 호환성 배지 =======================
@@ -298,14 +342,15 @@ export function loraEditor(o = {}) {
       if (!groups[k].length) continue;
       const og = h('optgroup', { label: labels[k] });
       for (const l of groups[k]) {
+        if (l.noncommercial && saleMode()) continue;
         const added = items.some((x) => x.name === l.name);
         const from = inh.find((x) => x.name === l.name);
         const arch = l.arch && l.arch !== 'unknown' ? ` · ${l.arch}` : '';
         const tag = added ? ' (추가됨)' : from ? ` (${from.source || '프리셋'}에 포함됨)` : '';
         const note = l.meta && l.meta.note ? String(l.meta.note).trim() : '';
-        og.append(h('option', { value: l.name, disabled: added || !!from, title: note || null }, `${l.title || stripExt(basename(l.name))}${arch}${tag}`));
+        og.append(h('option', { value: l.name, disabled: added || !!from, title: note || null }, `${l.title || stripExt(basename(l.name))}${arch}${tag}${l.noncommercial ? NC_MARK : ''}`));
       }
-      addSel.append(og);
+      if (og.children.length) addSel.append(og);
     }
   }
 
@@ -987,7 +1032,9 @@ export function jobMonitor(o = {}) {
     if (running.length) return running[0];
     const queued = jobs.filter((j) => j.status === 'queued').sort((a, b) => (a.created || 0) - (b.created || 0));
     if (queued.length) return queued[0];
-    return jobs.slice().sort((a, b) => (b.finished || b.created || 0) - (a.finished || a.created || 0))[0] || null;
+    // 처음 화면: 결과 파일을 모두 지운 작업은 건너뛴다 (큰 '결과 파일을 찾을 수 없습니다' 대신 그 전 결과나 빈 안내)
+    const kept = jobs.filter((j) => !(j.missing_outputs && !(j.outputs || []).length));
+    return kept.sort((a, b) => (b.finished || b.created || 0) - (a.finished || a.created || 0))[0] || null;
   }
 
   let lastPh = '';
@@ -1234,7 +1281,7 @@ export function jobMonitor(o = {}) {
           showImg(first.url, 'output', first.path);
         }
       } else if (!imgKind) {
-        setPlaceholder('done-empty', job);
+        setPlaceholder(job.missing_outputs ? 'missing' : 'done-empty', job);
       }
     } else if (queued) {
       if (!imgKind) setPlaceholder('queued', job);

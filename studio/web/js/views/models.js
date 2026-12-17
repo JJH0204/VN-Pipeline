@@ -8,7 +8,7 @@ import {
 } from '../ui.js';
 import { api } from '../api.js';
 import {
-  store, on, emit, loadPresets, loadModels, loadSettings, loadCharacters, ckptByName, presetLabel, loadTagger,
+  store, on, emit, loadPresets, loadModels, loadSettings, loadCharacters, ckptByName, presetLabel, loadTagger, NC_TIP,
 } from '../store.js';
 import { loraEditor, compatBadge, computeCompat, isRatingTag } from '../components.js';
 import { replaceHash } from '../router.js';
@@ -37,7 +37,7 @@ const SETTINGS_DEFAULTS = {
   hires_scale: 1.5, hires_steps: 14, hires_denoise: 0.4, detail_steps: 14,
   face_denoise: 0.35, hand_denoise: 0.4, expr_denoise: 0.55, upscaler: 'RealESRGAN_x4plus_anime_6B.pth', autostart_comfy: true,
   tagger_threshold: 0.35, tagger_char_threshold: 0.85,
-  pose_model: 'noob_openpose.safetensors', pose_strength: 1, pose_end: 1,
+  pose_model: 'controlnet-openpose-sdxl-1.0.safetensors', pose_strength: 1.2, pose_end: 1, sale_mode: true,
 };
 // 포즈(ControlNet) 기본값 — 서버가 이 키들을 알려 줄 때만 표시·저장한다
 const POSE_FIELDS = [
@@ -169,6 +169,7 @@ export function createModelsView() {
         h('span', { class: 'preset-item-badges' },
           p.vpred ? badge('v-pred', 'warn') : badge('eps', 'muted'),
           missing ? badge('파일 없음', 'bad', `체크포인트 파일을 찾을 수 없습니다: ${p.ckpt}`) : null,
+          p.noncommercial ? badge('⛔ 비상업', 'bad', NC_TIP) : null,
           (p.loras || []).length ? badge(`LoRA ${(p.loras || []).length}`, 'muted') : null));
       item.addEventListener('click', () => selectPreset(n));
       list.append(item);
@@ -667,7 +668,8 @@ export function createModelsView() {
       mk.addEventListener('click', () => newPresetDialog(c.name));
       act.append(mk);
       tb.append(h('tr', {},
-        h('td', {}, h('div', { class: 'cell-title' }, stripExt(c.name)), h('div', { class: 'cell-sub', title: c.path || '' }, c.name)),
+        h('td', {}, h('div', { class: 'cell-title' }, stripExt(c.name), c.noncommercial ? ' ' : null, c.noncommercial ? badge('⛔ 비상업', 'bad', NC_TIP) : null),
+          h('div', { class: 'cell-sub', title: c.path || '' }, c.name)),
         h('td', { class: 'num' }, fmtBytes(c.size)),
         h('td', {}, archBadge(c.arch)),
         h('td', {}, vpredBadge(c.vpred)),
@@ -779,6 +781,7 @@ export function createModelsView() {
         h('div', { class: 'lora-card-title' }, l.title || stripExt(basename(l.name))),
         h('div', { class: 'lora-card-file', title: l.path || '' }, `${l.name} · ${fmtBytes(l.size)}`)),
       h('div', { class: 'chips' },
+        l.noncommercial ? badge('⛔ 비상업', 'bad', NC_TIP) : null,
         archBadge(l.arch),
         l.prediction ? badge(l.prediction, l.prediction === 'v-pred' ? 'warn' : 'muted', '학습 시 예측 방식') : null,
         l.family ? badge(l.family, 'muted', '학습 베이스 계열') : null,
@@ -969,6 +972,15 @@ export function createModelsView() {
         h('label', { class: 'switch', for: 'set-autostart' }, auto,
           h('span', { class: 'switch-track', 'aria-hidden': 'true' }, h('span', { class: 'switch-thumb' })),
           h('span', { class: 'switch-label' }, 'Studio 시작 시 엔진 자동 시작')))));
+    const sale = h('input', { type: 'checkbox', role: 'switch', id: 'set-sale_mode' });
+    sale.checked = s.sale_mode !== false;
+    sale.addEventListener('change', onInput);
+    grid.append(h('div', { class: 'field' },
+      h('div', { class: 'switch-item', 'data-tooltip': '켜면 비상업 모델(NoobAI 계열 프리셋·LoRA·NoobAI OpenPose)을 모든 목록에서 숨기고, 그런 모델이 들어간 생성은 거부합니다. 시안용으로 잠깐 쓸 때만 끄세요.' },
+        h('label', { class: 'switch', for: 'set-sale_mode' }, sale,
+          h('span', { class: 'switch-track', 'aria-hidden': 'true' }, h('span', { class: 'switch-thumb' })),
+          h('span', { class: 'switch-label' }, '판매용 모드 (비상업 모델 숨김·거부)'))),
+      h('div', { class: 'field-note' }, '판매할 게임의 리소스를 만든다면 켜 두세요. ', h('a', { class: 'help-link', href: '#/help/license' }, '? 라이선스'))));
     box.append(grid);
 
     // ---- 프롬프트 추출 묶음 ----
@@ -1039,7 +1051,7 @@ export function createModelsView() {
       psel = h('select', { class: 'select', id: 'set-pose_model' });
       const names = (cns || []).map((c) => c.name);
       for (const c of cns || []) {
-        const opt = h('option', { value: c.name }, `${c.label || c.name}${c.size ? ` (${fmtBytes(c.size)})` : ''}`);
+        const opt = h('option', { value: c.name }, `${c.label || c.name}${c.size ? ` (${fmtBytes(c.size)})` : ''}${c.noncommercial ? '  ⛔ 비상업' : ''}`);
         opt.title = `${c.name}\n${c.style === 'thick' ? '굵은 선' : '표준 선'} 뼈대 그림 · 권장 강도 ${c.strength}`;
         psel.append(opt);
       }
@@ -1092,6 +1104,7 @@ export function createModelsView() {
       for (const f of SETTING_FIELDS) out[f.key] = fields[f.key].get();
       out.upscaler = ups.value;
       out.autostart_comfy = !!auto.checked;
+      out.sale_mode = !!sale.checked;
       if (hasTagger) {
         for (const f of TAGGER_FIELDS) out[f.key] = tfields[f.key].get();
         if (tsel && !tsel.disabled && tsel.value) out.tagger_model = tsel.value;
@@ -1106,6 +1119,7 @@ export function createModelsView() {
       for (const f of SETTING_FIELDS) fields[f.key].set(v[f.key] ?? SETTINGS_DEFAULTS[f.key]);
       if (v.upscaler && [...ups.options].some((o) => o.value === v.upscaler)) ups.value = v.upscaler;
       auto.checked = v.autostart_comfy !== false;
+      sale.checked = v.sale_mode !== false;
       if (hasTagger) {
         for (const f of TAGGER_FIELDS) tfields[f.key].set(v[f.key] ?? SETTINGS_DEFAULTS[f.key]);
         if (tsel && v.tagger_model && [...tsel.options].some((o) => o.value === v.tagger_model)) tsel.value = v.tagger_model;
@@ -1150,6 +1164,7 @@ export function createModelsView() {
       settingsForm.snap = stableStringify(settingsForm.get());
       updateSettingsDirty();
       toast('전역 설정을 저장했습니다. 다음 생성부터 적용됩니다.', 'success');
+      if ('sale_mode' in body) { emit('settings'); emit('presets'); emit('models'); } // 다른 탭의 목록에서 비상업 모델 숨김/표시
       return true;
     } catch {
       return false;

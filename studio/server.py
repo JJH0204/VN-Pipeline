@@ -48,7 +48,10 @@ from studio.common import (  # noqa: E402
 from studio.downloads import DownloadManager  # noqa: E402
 from studio.events import EventHub, encode_event  # noqa: E402
 from studio.gallery import Gallery, file_path_for  # noqa: E402
-from studio.jobs import JobManager  # noqa: E402
+from studio.game_pixel import GamePixel  # noqa: E402
+from studio.vfx import PREVIEW_DIR as VFX_PREVIEW_DIR, Vfx  # noqa: E402
+from studio.mesh import Mesh  # noqa: E402
+from studio.jobs import JobManager, explain  # noqa: E402
 from studio.library import Library  # noqa: E402
 from studio.motion import Motion  # noqa: E402
 from studio.poses import Poses  # noqa: E402
@@ -109,6 +112,9 @@ class Studio:
         self.tagging = Tagging()
         self.poses = Poses()
         self.motion = Motion(self.hub, self.comfy, self.jobs)
+        self.game_pixel = GamePixel(self.jobs)
+        self.vfx = Vfx()
+        self.mesh = Mesh(self.comfy, self.jobs, self.motion)
         self.remote = remote.Remote(port, app_session)
         self.secret = Secret(self.jobs, self.gallery, self.comfy, on_change=self.poke)
         self.comfy.on_change = self.poke
@@ -232,7 +238,8 @@ def make_middlewares(port):
             raise
         except Exception as e:
             log.exception("처리 중 예외: %s %s", request.method, request.path)
-            return json_error(500, f"서버 내부 오류가 발생했습니다: {e.__class__.__name__}: {e}"[:500])
+            why = explain(f"{e.__class__.__name__} {e}")
+            return json_error(500, (f"{why} " if why else "") + f"(서버 내부 오류: {e.__class__.__name__}: {e})"[:500])
 
     @web.middleware
     async def guard(request, handler):
@@ -408,6 +415,9 @@ def setup_routes(app, s: Studio):
     async def presets(request):
         return json_response(s.library.presets())
 
+    async def styles(request):  # 스타일 프리셋(config/styles.json, 없으면 빈 목록)과 게임(profiles/*.json)
+        return json_response({"styles": config.load_styles(), "projects": config.load_projects()})
+
     async def preset_put(request):
         body = await read_json(request)
         return json_response(await s.library.save_preset(request.match_info["name"], body))
@@ -469,6 +479,7 @@ def setup_routes(app, s: Studio):
 
     r.add_get("/api/models", models)
     r.add_get("/api/presets", presets)
+    r.add_get("/api/styles", styles)
     r.add_post("/api/presets/default", preset_default)
     r.add_put("/api/presets/{name}", preset_put)
     r.add_delete("/api/presets/{name}", preset_delete)
@@ -676,12 +687,18 @@ def setup_routes(app, s: Studio):
     async def motion_cancel(request):
         return json_response({"run": await s.motion.cancel()})
 
+    async def motion_text(request):
+        return json_response({"run": await s.motion.text_start(await read_json(request))})
+
+    async def motion_import(request):
+        return json_response(await s.motion.import_clip(request))
+
     async def motion_export(request):
         body = await read_json(request, optional=True)
         return json_response(await s.motion.export(request.match_info["name"], body))
 
     async def motion_bundle(request):
-        data, fname = await s.motion.bundle(request.match_info["name"], request.query.get("smooth", "light"))
+        data, fname = await s.motion.bundle(request.match_info["name"], request.query.get("variant") or request.query.get("smooth", "light"))
         return web.Response(body=data, content_type="application/zip",
                             headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(fname)}"})
 
@@ -694,9 +711,69 @@ def setup_routes(app, s: Studio):
     r.add_get("/api/motion/uploads/{id}/frame", motion_frame)
     r.add_post("/api/motion/runs", motion_start)
     r.add_post("/api/motion/runs/cancel", motion_cancel)
+    r.add_post("/api/motion/text", motion_text)
+    r.add_post("/api/motion/import", motion_import)
     r.add_post("/api/motion/clips/{name}/export", motion_export)
     r.add_get("/api/motion/clips/{name}/bundle", motion_bundle)
     r.add_delete("/api/motion/clips/{name}", motion_delete)
+
+    # ---------------------------------------------------------------- 풀 도트 게임 리소스 워크플로
+    async def game_overview(request):
+        return json_response(await s.game_pixel.overview(request.query.get("profile") or "apostate"))
+
+    async def game_turnaround(request):
+        res = await s.game_pixel.turnaround(await read_json(request))
+        s.poke()
+        return json_response(res)
+
+    async def game_sprite(request):
+        return json_response(await s.game_pixel.postprocess_sprite(await read_json(request)))
+
+    async def game_validate(request):
+        return json_response(await s.game_pixel.validate(await read_json(request, optional=True)))
+
+    async def game_fx(request):
+        return json_response(await s.game_pixel.render_fx(await read_json(request, optional=True)))
+
+    async def game_action(request):
+        return json_response(await s.game_pixel.action(await read_json(request)))
+
+    # ---------------------------------------------------------------- VFX (pixelfx)
+    async def vfx_list(request):
+        return json_response(await s.vfx.effects())
+
+    async def vfx_preview(request):
+        return json_response(await s.vfx.preview(await read_json(request)))
+
+    async def vfx_export(request):
+        return json_response(await s.vfx.export(await read_json(request)))
+
+    async def vfx_preview_file(request):
+        p = safe_path(VFX_PREVIEW_DIR, request.match_info["path"])
+        if not p.is_file():
+            raise ApiError(404, "미리보기 파일을 찾을 수 없습니다")
+        return web.FileResponse(p, headers={"Cache-Control": "no-cache"})
+
+    async def mesh_get(request):
+        return json_response(await s.mesh.overview())
+
+    async def mesh_make(request):
+        # multipart image(최대 30MB)는 핸들러가 디스크로 흘려 쓰므로 앱 전체 client_max_size(8MB)와 무관
+        return json_response(await s.mesh.make(request))
+
+    r.add_get("/api/mesh", mesh_get)
+    r.add_post("/api/mesh", mesh_make)
+    r.add_get("/api/vfx", vfx_list)
+    r.add_post("/api/vfx/preview", vfx_preview)
+    r.add_post("/api/vfx/export", vfx_export)
+    r.add_get("/vfx-preview/{path:.+}", vfx_preview_file)
+
+    r.add_get("/api/game/overview", game_overview)
+    r.add_post("/api/game/turnaround", game_turnaround)
+    r.add_post("/api/game/sprite", game_sprite)
+    r.add_post("/api/game/validate", game_validate)
+    r.add_post("/api/game/fx", game_fx)
+    r.add_post("/api/game/action", game_action)
 
     # ---------------------------------------------------------------- SSE
     async def events(request):

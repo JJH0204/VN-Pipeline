@@ -5,10 +5,10 @@ import { h, clamp, lsGet, lsSet, SIZES, SIZE_LABELS, fmtRelative, fmtDateTime, p
 import { toast, openModal, confirmDialog, choiceDialog, tipNode, spinner, emptyState, withBusy } from './ui.js';
 import { api } from './api.js';
 import {
-  store, on, loadPoses, poseByName, addPoseLocal, removePoseLocal, resolvePose, activeJobs,
+  store, on, loadPoses, poseByName, addPoseLocal, removePoseLocal, resolvePose, activeJobs, saleMode, NC_MARK,
 } from './store.js';
 
-export const DEFAULT_CONTROLNET = 'noob_openpose.safetensors';
+export const DEFAULT_CONTROLNET = 'controlnet-openpose-sdxl-1.0.safetensors'; // xinsir, Apache-2.0 (vnlib/pose.py와 같게)
 export const POSE_SOURCE_LABELS = { '3d': '3D', image: '이미지', upload: '업로드' };
 const STRENGTH_RANGE = [0.1, 2.0];
 const END_RANGE = [0.1, 1.0];
@@ -602,7 +602,8 @@ export function poseControl(o = {}) {
       modelSel.append(h('option', { value: cur }, `${controlnetLabel(cur)} (목록 불러오는 중…)`));
     } else {
       for (const c of list) {
-        const opt = h('option', { value: c.name }, `${c.label || stripExt(c.name)}${c.name === defaultPoseModel() ? '  · 기본' : ''}`);
+        if (c.noncommercial && saleMode() && c.name !== cur) continue;
+        const opt = h('option', { value: c.name }, `${c.label || stripExt(c.name)}${c.name === defaultPoseModel() ? '  · 기본' : ''}${c.noncommercial ? NC_MARK : ''}`);
         opt.title = `${c.name}\n${controlnetDesc(c)}`;
         modelSel.append(opt);
       }

@@ -49,13 +49,13 @@ SRC_MAX_SIDE = 1024          # 미리보기(.src.jpg) 긴 변 최대
 MAX_PEOPLE = 20
 SDXL_AREA = 1024 * 1024      # 감지·생성 기본 크기: 넓이를 이 값(SDXL 1메가픽셀)에 맞춤 (gen_size)
 
-DEFAULT_CONTROLNET = "noob_openpose.safetensors"
+DEFAULT_CONTROLNET = "controlnet-openpose-sdxl-1.0.safetensors"  # xinsir, Apache-2.0
 # 모델 → 맵 스타일·권장 강도 (§9.10 실측). 표에 없는 모델은 standard / 1.0
 CONTROLNETS = {
     "noob_openpose.safetensors": {
-        "style": "standard", "strength": 1.0, "label": "NoobAI OpenPose (WAI·NoobAI 권장)"},
+        "style": "standard", "strength": 1.0, "label": "NoobAI OpenPose (비상업 · WAI·NoobAI 권장)"},
     "controlnet-openpose-sdxl-1.0.safetensors": {
-        "style": "thick", "strength": 1.2, "label": "xinsir OpenPose (SDXL 범용)"},
+        "style": "thick", "strength": 1.2, "label": "xinsir OpenPose (SDXL 범용 · 판매용 가능)"},
 }
 STYLES = ("standard", "thick")
 
@@ -195,7 +195,7 @@ def list_controlnets():
         info = CONTROLNETS.get(name) or {}
         out.append({"name": name, "path": str(path), "size": size, "style": info.get("style", "standard"),
                     "strength": float(info.get("strength", 1.0)), "label": info.get("label") or name,
-                    "known": bool(info)})
+                    "known": bool(info), "noncommercial": config.noncommercial(name)})
     order = list(CONTROLNETS)
     out.sort(key=lambda c: (order.index(c["name"]) if c["name"] in order else len(order), c["name"].lower()))
     return out

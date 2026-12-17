@@ -20,6 +20,7 @@ from .poses import pose_url
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 CHAR_KINDS = ("concept", "sprite", "cg")
+TYPE_DIRS = ("prompt", "backgrounds", "pixel", "sheets", "icons", "vfx")
 THUMB_SIZES = (96, 128, 192, 256, 320, 384, 512, 640, 768, 1024)
 PNG_SIG = b"\x89PNG\r\n\x1a\n"
 SEED_RE = re.compile(r"_seed(\d+)")
@@ -33,6 +34,9 @@ def classify(rel):
     parts = rel.split("/")
     if parts[0] == SECRET_DIR and len(parts) > 1:  # 시크릿 모드 출력: _secret/<원래 경로>
         parts = parts[1:]
+    if (parts[0] not in TYPE_DIRS and len(parts) > 2
+            and (parts[1] in TYPE_DIRS or (len(parts) > 3 and parts[2] in CHAR_KINDS))):
+        parts = parts[1:]  # 게임별 폴더: <게임>/<종류>/… (vnlib.graphs.build의 project)
     if parts[0] == "prompt":
         return "prompt", None
     if parts[0] == "backgrounds":

@@ -107,6 +107,58 @@ scripts/stop_studio.sh
 - **아이콘** (`icon`): 한 줄에 하나(`파일이름: 설명` 가능), 세트 전체가 같은 시드. 스타일 게임 아이템·플랫·앱 아이콘·도트. 앱 아이콘은 모델이 그린 심볼(배경 제거, 테두리에 맞춰 긴 변 64%)을 코드로 그린 둥근 사각형 색 타일(`input/icon_tiles/`, 8색·자동 순환)에 합성. 원본 `output/icons/세트/이름_seed….png` + 크기별 `output/icons/세트/<N>px/`.
 - 세 모드 모두 ComfyUI 기본 노드만 씁니다(추가 설치 없음). 썸네일·라이트박스는 작은 그림을 최근접 확대로 보여 줍니다.
 
+### 풀 도트 게임용 캐릭터 · 리소스 파이프라인 (`vn.py px` & VN Studio `도트` 탭)
+
+탑다운 게임에 넣을 도트 캐릭터·소품·이펙트를 만드는 전체 흐름입니다. 자세한 엔드투엔드 가이드, 실패 사례, Unity JSON 계약, 아직 사람이나 AI 에이전트가 필요한 단계는 **[`docs/GAME_RESOURCES.md`](docs/GAME_RESOURCES.md)** 에 정리되어 있으며, VN Studio 웹 화면의 **`도트` 탭 › `풀 도트 게임 리소스`** 에서도 프로필 선택·디자인 잠금·레시피 실행·후처리·검수·이펙트 렌더·목업·출처 생성을 바로 실행할 수 있습니다.
+
+그림은 도트 LoRA로 **크게** 그리고(작게 그리면 뭉개짐), 후처리(`vn.py px`, 엔진 불필요)가 게임 아트 프로필(`profiles/apostate.json`)의 픽셀 크기·마스터 팔레트·1비트 알파·피벗·부착점 계약에 맞춰 줄이고 검수합니다.
+
+```bash
+# 0) 게임 아트 프로필(해상도·PPU·32색 팔레트·캐릭터 규격·하지 말 것) 확인 및 디자인 잠금 3면 기준도 생성
+python3 vn.py px profile apostate
+python3 vn.py px turnaround --profile apostate --char pastor --seed 2001
+
+# 1) 작은 캐릭터(36~64px) 동작 시트: 부위 조립 레시피 템플릿 생성 및 실행 (엔진 불필요, 권장)
+python3 vn.py px recipe --init choir --profile apostate --out out/recipe_choir.py
+python3 vn.py px recipe out/recipe_choir.py --out out/choir
+
+# 2) 또는 AI 포즈 한 줄로 그려 후처리하기 (큰 자세 변화·단일 오브젝트용)
+python3 vn.py pose row turnaround                    # 서 있는 정면·옆·뒤 3칸: 기준 디자인
+python3 vn.py pose row turnaround --heads 2.2        # SD(2~4등신) 뼈대. 실측: 7등신 뼈대에 chibi 태그만 붙이면 6등신으로 나온다
+python3 vn.py pose row walk --dir right --base       # 기준 프레임 1칸 + 걷기 6프레임
+python3 vn.py prompt "<캐릭터 태그>, (from side:1.1), profile, facing right, walking, full body, simple background, white background" \
+  --pose poses/pose_….png --pose-model controlnet-openpose-sdxl-1.0.safetensors --pose-strength 1.2 \
+  --lora SakuLike_ILXL.safetensors:1.0 --fast --no-hands --no-face --cutout --seed 2001 --name hero_walk_right
+python3 vn.py px sprite output/prompt/hero_walk_right_wai_seed2001_00001_.png --cells 7 --drop-base \
+  --profile apostate --char pastor --view right --out out/pastor_walk_right.png
+
+# 3) 시트·Unity 계약 검수, pixelfx 이펙트 렌더, 640×360 목업 합성, 출처(PROVENANCE.md · CREDITS.md) 생성
+python3 vn.py px validate out/choir --profile apostate --char choir
+python3 vn.py px fx profiles/apostate_fx --profile apostate --out out/effects
+python3 vn.py px mockup out/choir --profile apostate --out out/mockup.png
+python3 vn.py px provenance out/choir --out-dir out/choir
+```
+
+- **기준 프레임(`--base`)**: 모든 줄의 첫 칸을 같은 서 있는 자세로 그려 두고, `px sprite`가 그 칸의 키를 `--height` 픽셀에 맞추는 배율을 줄 전체에 씁니다. 줄마다 캐릭터 크기가 달라지는 것을 막고, 출력되는 "칸별 키"로 튀는 프레임을 찾습니다. `--drop-base`는 그 칸을 시트에서 뺍니다.
+- **축소**: PixelOE(윤곽선을 살리는 축소, Apache-2.0)를 씁니다. `git clone https://github.com/KohakuBlueleaf/PixelOE envs/src/PixelOE` 로 받아 둡니다(설치 없이 소스를 직접 읽음). 실측(141px 인물 → 40px): 면적 평균은 흐리고 최근접은 지저분했고 PixelOE만 윤곽·옷깃·십자가가 또렷했습니다. LoRA가 그린 8배 도트를 정확히 1/8로 줄일 때는 세 방법이 거의 같았습니다.
+- **팔레트**: `--palette`의 색만 씁니다(가장 가까운 색, Oklab). 캐릭터의 모든 프레임·모든 줄에 같은 파일을 쓰세요(프레임마다 따로 양자화하면 옷 색이 깜빡임). 살색·금색처럼 엉뚱하게 튀는 색은 그 캐릭터용으로 줄인 팔레트 파일을 따로 두면 됩니다.
+- **정렬**: 프레임마다 발 바닥선(가장 낮은 픽셀)과 머리·어깨의 가로 중심을 칸의 피벗(`--pivot`, 기본 = 가로 가운데·아래에서 4픽셀)에 맞춥니다. 테두리 상자 중심이 아니므로 팔을 뻗어도 몸이 튀지 않습니다. JSON의 `meta.pivot`은 칸 왼쪽 위 기준 픽셀, `meta.pivotNormalized`는 Unity식(왼쪽 아래 기준 0~1)입니다.
+- **알파**는 1비트, 떨어져 있는 작은 조각은 지웁니다. `--outline rrggbb`는 실루엣 바깥에 1픽셀 테두리를 두릅니다(키에 포함).
+- 도트 LoRA: `SakuLike_ILXL.safetensors` (PixelArt - SakuLike_ILXL, Civitai 1788100, Illustrious용, 8배 도트로 그림). Civitai 표기상 결과물 판매 허용, 학습 자료는 다른 LoRA로 만든 AI 그림입니다.
+- 실측(M4 Pro, WAI v17 + LoRA + xinsir OpenPose 1.2): 3칸 1448×720 약 4분, 7칸 2016×512 약 4~8분(다른 작업이 GPU를 같이 쓰면 느려짐).
+- 한계(실측, 2026-11-15): 인물을 처음부터 40픽셀 크기(생성 그림에서 320px)로 그리면 옆모습에서 도트 화풍이 풀리고 어두운 옷이 뭉개졌습니다. 그래서 크게 그리고 줄입니다. 줄이는 비율은 LoRA의 큰 픽셀 기준 **2:1 안팎**이 깨끗했습니다(3칸 `--cell 384`: 인물 약 75도트 → 38px). 7칸 걷기 줄(`--cell 288`: 인물 약 48도트 → 38px, 1.26:1)은 뭉개졌고, 프레임 사이의 차이가 걸음이 아니라 자글거림으로 보였습니다(긴 코트가 다리를 가림). 작은 캐릭터의 걷기는 깨끗한 기준 프레임 하나를 부위별로 움직여 만드는 쪽이 나았고(배교자의 `docs/art/recipe/pastor.py`), 큰 자세 변화가 있는 동작만 줄 생성이 쓸모 있습니다.
+- **이펙트는 그리지 않고 코드로**: pixelfx(`envs/src/pixelfx`, MIT, 크레딧 필요)와 Node(`envs/tools/node/bin`)를 T7에 받아 두었습니다. `export PATH=$PWD/envs/tools/node/bin:$PATH; cd envs/src/pixelfx; node tools/render.mjs <이펙트> --sheet` 로 투명 시트 + JSON을 뽑고, `vnlib/pixelpost.py`의 `to_palette`로 게임 팔레트에 맞춥니다(예: 배교자의 `docs/art/recipe/effects.py`). 저장소의 글꼴 "Patch Pixel"은 MIT 밖이니 쓰지 마세요.
+- **VFX 탭**(Studio): pixelfx 이펙트 목록·움직이는 미리보기(GIF)·색 바꾸기·시트 내보내기(`px fx`와 같은 변환, 게임을 고르면 `output/<게임>/vfx/`, 도트 게임이면 그 팔레트로). GIF는 `envs/bin/ffmpeg`를 씁니다. 이 링크는 git에 없으므로 새 기기에서는 `ln -s ../sam3d/lib/python3.12/site-packages/imageio_ffmpeg/binaries/ffmpeg-macos-aarch64-v9.0 envs/bin/ffmpeg` 로 만드세요(다운로드 없음). 없으면 GIF 대신 프레임 모음을 보여 줍니다.
+- **3D 탭**(Studio): 그림 한 장 → 3D 메시(GLB, 꼭짓점 색) 시안. TripoSR(코드·가중치 MIT)를 이 Mac에서 돌립니다(`scripts/mesh.sh 그림 out.glb`). 결과는 `output/[게임/]models3d/`. 설치(전부 T7 envs/ 아래, 한 번만):
+  ```bash
+  source scripts/env.sh
+  git clone --depth 1 https://github.com/VAST-AI-Research/TripoSR.git envs/src/TripoSR
+  uv venv envs/triposr --python 3.11.18
+  uv pip install -p envs/triposr/bin/python torch torchvision omegaconf==2.3.0 einops==0.7.0 transformers==4.35.0 trimesh==4.0.5 rembg onnxruntime huggingface-hub "imageio[ffmpeg]" xatlas moderngl Pillow cmake ninja scikit-build-core pybind11 setuptools wheel
+  PATH=$PWD/envs/triposr/bin:$PATH uv pip install -p envs/triposr/bin/python --no-build-isolation git+https://github.com/tatsy/torchmcubes.git
+  ```
+  가중치(`stabilityai/TripoSR`, 1.7GB)와 배경 제거 모델은 첫 실행 때 `envs/cache/`로 받습니다.
+
 ## 3D 모션 파이프라인 (통합 예정)
 
 **영상 → 3D 동작 (SAM 3D Body)**: 영상 속 한 사람의 동작을 Unity Humanoid FBX로 만듭니다. 도구·모델은 외장 SSD(`envs/`, `models/motion/`)에 있습니다. 계획·규칙은 `docs/MOTION_CAPTURE_PLAN.md`.
@@ -120,12 +172,7 @@ scripts/motion.sh export 이름 --smooth strong   # 보정만 바꿔 다시 내�
 
 터미널 없이 하려면 VN Studio의 **모션** 탭을 씁니다: 영상 올리기 → 구간·따라갈 사람 고르기 → 출처 입력 → [만들기], 원본과 3D 뼈대를 나란히 미리 보고 [Unity용 묶음](zip)으로 받습니다(도움말 › 모션, `docs/STUDIO_SPEC.md` §11).
 
-`ComfyUI/motion-pipeline/`은 글로 동작을 설명하면 3D 캐릭터 모션을 만들어 Unity용 FBX로 내보내는 별도 파이프라인입니다(MoMask, HY-Motion → BVH → Blender로 FBX). 생성 환경은 `ComfyUI/miniconda3/`(conda 환경 `momask`, `motion311`), 모델은 `ComfyUI/Shared/models/`의 `hymotion/`, `text_encoders/`(Qwen3-8B, CLIP)입니다. 나중에 VN Studio의 리소스 제작 파이프라인에 넣을 예정이며, 지금은 그대로는 실행되지 않습니다.
-
-- conda가 다른 컴퓨터 계정 경로에 설치된 것을 복사해 둔 것이라 환경을 다시 만들어야 합니다(`MoMask/environment.yml`).
-- 스크립트가 `~/miniconda3`, `~/ComfyUI-Shared` 경로를 가리킵니다. 이 폴더 기준으로 바꿔야 합니다.
-- 엔진의 HY-Motion 확장 노드가 모델을 찾으려면 `extra_model_paths.yaml`에 `hymotion` 경로를 추가해야 합니다.
-- FBX 변환에는 Blender가 필요합니다.
+영상이 없을 때는 모션 탭에서 **파일 가져오기**(Mixamo·Rokoko·라이브러리의 FBX·BVH → 표준 뼈 이름의 Unity FBX)나 **글로 만들기**(MoMask, 🟡 시안용)를 씁니다. 터미널: `scripts/motion.sh import 파일 이름 --source library --choreo none`, `scripts/motion.sh text "a person waves." 이름`. MoMask는 코드가 MIT지만 학습 데이터(AMASS)가 비상업이라 시안용이며, 판매용 모드(기본)에서는 Studio가 숨기고 거부합니다. MoMask 코드는 `ComfyUI/motion-pipeline/MoMask/`, 환경은 `envs/momask`(uv, `spikes/momask/run.sh`가 만듦)입니다. HY-Motion은 라이선스가 한국을 제외해(🔴) 2026-12-17에 모델·확장 노드·옛 conda 환경(`ComfyUI/miniconda3`)과 함께 지웠습니다.
 
 ## 품질 파이프라인 (기본값)
 
@@ -161,7 +208,7 @@ GUI에서는 하이레즈/얼굴 보정/손 보정 토글로, CLI에서는 `--fa
 |---|---|
 | `VN Studio.app`, `studio.sh` | GUI 실행기 |
 | `studio/` | Studio 서버(`*.py`)와 웹 화면(`web/`), 도움말(`web/help/`) |
-| `vnlib/` | CLI와 GUI가 함께 쓰는 생성 로직(워크플로 구성, 설정, 캐릭터, 모델 정보) |
+| `vnlib/` | CLI와 GUI가 함께 쓰는 생성 로직(워크플로 구성, 설정, 캐릭터, 모델 정보), 도트 후처리(`pixelpost.py`) |
 | `config/presets.json` · `loras.json` · `settings.json` | 프리셋 / LoRA 메모 / 전역 설정 (GUI에서 편집) |
 | `characters/*.json` | 캐릭터 파일 (GUI 캐릭터 탭에서 편집) |
 | `output/` | 결과물 (`prompt/`, `<캐릭터ID>/concept|sprite|cg/`, `backgrounds/`, `sheets/`, `pixel/`, `icons/<세트>/`). 갤러리에서 삭제하면 `output/.trash/`로 이동 |
@@ -204,8 +251,19 @@ python3 vn.py prompt "waving, park, cherry blossoms" --char haru
 | `tag` | 이미지에서 Danbooru 태그 추출 (그룹별 점수 + 최종 프롬프트 한 줄, 엔진 불필요) | `vn.py tag 그림.png --threshold 0.35` |
 | `pose detect` | 그림에서 자세를 감지해 `input/poses/`에 저장하고 이름 출력 (엔진 불필요) | `vn.py pose detect 그림.png --size 832x1216` |
 | `pose list` | 저장된 포즈 목록 | `vn.py pose list` |
+| `pose row` | 게임 스프라이트용 포즈 한 줄 저장: 동작 프레임을 가로로(`--base`면 맨 앞에 기준 프레임), 또는 `turnaround`(정면·옆·뒤). `--heads 2~4`는 SD 비율 뼈대 (엔진 불필요) | `vn.py pose row walk --dir right --base` |
+| `px profile` | 게임 아트 프로필(해상도·PPU·팔레트·캐릭터 규격·하지 말 것) 조회 및 팔레트 내보내기 (엔진 불필요) | `vn.py px profile apostate` |
+| `px turnaround` | 디자인 잠금용 3면(정면·옆·뒤) 기준 그림 생성 + 고정 특징 체크리스트 | `vn.py px turnaround --profile apostate --char pastor` |
+| `px sprite` | 도트 후처리: 한 줄 그림(투명 PNG) → 팔레트 고정·1비트 알파·발 기준 정렬 → Unity 시트 PNG + JSON + 검수 (엔진 불필요) | `vn.py px sprite 줄.png --cells 7 --profile apostate --char pastor --out 시트.png` |
+| `px validate` | 시트·스프라이트 PNG 및 Unity JSON 계약(팔레트·1비트 알파·칸·동작 간 피벗·attach) 검수 (엔진 불필요) | `vn.py px validate out/ --profile apostate --char pastor` |
+| `px recipe` | 부위 조립 캐릭터 레시피 템플릿 생성(`--init`), 문자 지도 덤프(`--dump`), 레시피 실행 (엔진 불필요) | `vn.py px recipe --init choir --profile apostate --out recipe_choir.py` |
+| `px fx` | pixelfx(T7 Node) 이펙트 코드(`.js`) 렌더 → 마스터 팔레트·1비트 알파 시트 + 대조 시트 (엔진 불필요) | `vn.py px fx profiles/apostate_fx --profile apostate --out out/effects` |
+| `px preview` | 확인용 대조 시트 (최근접 확대 + 1배, 회색·밝은·어두운 배경, 엔진 불필요) | `vn.py px preview a.png b.png --profile apostate --out 대조.png` |
+| `px mockup` | 타깃 해상도(예: 640×360) 화면 목업 합성 (+ 3배 확대본, 엔진 불필요) | `vn.py px mockup out/choir --profile apostate --out out/mockup.png` |
+| `px compare` | 버전별(v1·v2·v3) 시트 나란히 비교 (엔진 불필요) | `vn.py px compare v1=a.png:4 v3=b.png:6 --out 비교.png` |
+| `px provenance` | 모델·도구 라이선스 판정 및 `PROVENANCE.md` · `CREDITS.md` 생성 (엔진 불필요) | `vn.py px provenance out/choir` |
 
-캐릭터는 ID(`haru`) 또는 JSON 경로 모두 됩니다. 옵션: `--model <프리셋>`, `--lora 파일명:강도`, `--n`, `--seed`, `--size portrait|landscape|wide|tall|square`, `--fast`, `--no-hands`, `--upscale`, `--neg`, `--raw`.
+캐릭터는 ID(`haru`) 또는 JSON 경로 모두 됩니다. 옵션: `--model <프리셋>`, `--lora 파일명:강도`, `--n`, `--seed`, `--size portrait|landscape|wide|tall|square`, `--fast`, `--no-hands`, `--no-face`(얼굴 보정 생략), `--upscale`, `--neg`, `--raw`, `prompt`의 `--cutout`(배경 제거한 투명 PNG)·`--name`(파일 이름).
 
 포즈: `prompt`·`concept`·`cg`·`sprite`에 `--pose poses/파일.png [--pose-strength 1.0] [--pose-end 1.0] [--pose-model 파일]`(생략한 값은 전역 설정의 기본값). `pose detect` 옵션: `--size WxH`(생략하면 원본 비율의 SDXL 생성 크기: 비율이 기본 크기와 같으면 그 크기(예: 1248×1824 → 832×1216), 아니면 약 1메가픽셀 이하·8의 배수. 비율이 다르면 가운데 기준으로 잘라 맞춤), `--all`(모든 사람), `--no-hands`(손 뼈대 빼기).
 

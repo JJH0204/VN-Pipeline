@@ -7,10 +7,10 @@ import {
 } from '../ui.js';
 import { api } from '../api.js';
 import {
-  store, on, emit, submitJob, engineBlockReason, characterById, presetLabel, loadCharacters,
+  store, on, emit, submitJob, engineBlockReason, characterById, presetLabel, loadCharacters, projectFolder,
 } from '../store.js';
 import {
-  presetSelect, loraEditor, seedInput, countStepper, qualityToggles, jobMonitor, galleryGrid,
+  presetSelect, loraEditor, seedInput, countStepper, qualityToggles, jobMonitor, galleryGrid, stylePicker,
 } from '../components.js';
 import { etaText } from '../eta.js';
 import { replaceHash } from '../router.js';
@@ -682,7 +682,7 @@ export function createCharactersView() {
     const id = currentId;
     const kind = resultKind;
     results = galleryGrid({
-      params: { char: id, folder: `${id}/${kind}`, kind },
+      params: { char: id, folder: projectFolder(`${id}/${kind}`), kind },
       pageSize: 24,
       gridClass: kind === 'cg' ? 'thumb-grid-wide' : '',
       emptyTitle: `아직 ${RESULT_KINDS[kind]} 결과가 없습니다`,
@@ -947,6 +947,7 @@ export function createCharactersView() {
     $.exprSlot.append(expr.el);
     quality = qualityToggles({ value: lsGet('vn.char.quality', {}) || {}, idPrefix: 'cq', onChange: () => { lsSet('vn.char.quality', quality.get()); updateEtas(); } });
     $.qualitySlot.append(quality.el);
+    $.qualitySlot.before(stylePicker());
     pose = poseControl({
       idPrefix: 'cq-pose',
       variant: 'compact',
@@ -1063,6 +1064,7 @@ export function createCharactersView() {
       if (visible && !currentId && !isNew && $.broken.hidden && !listMode()) autoSelect();
     });
     on('presets', () => { preset.refresh(); lora.refresh(); });
+    on('project', () => { if (results) loadResults(); });
     on('models', () => lora.refresh());
     on('lora-meta', () => lora.refresh());
     // 모델·LoRA 탭에서 프리셋을 지우면 서버가 그 프리셋을 쓰던 캐릭터를 기본 프리셋('')으로 되돌린다.

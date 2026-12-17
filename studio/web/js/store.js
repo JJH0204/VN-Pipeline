@@ -29,6 +29,10 @@ export const store = {
   posesError: '',
   motion: null, // 마지막 모션 작업 (SSE 'motion' = studio/motion.py public())
   sse: 'connecting', // connecting | open | reconnecting | offline
+  styles: {}, // /api/styles: config/styles.json (없으면 빈 객체 → 그림체 선택 숨김)
+  projects: {}, // /api/styles: profiles/*.json 게임 {id: {name, tone, style}}
+  style: lsGet('vn.style', ''), // 고른 그림체 (모든 생성 탭 공통)
+  project: lsGet('vn.project', ''), // 고른 게임 → 결과가 output/<게임>/<종류>/
 };
 
 // ---------- 이벤트 버스 ----------
@@ -94,6 +98,44 @@ export function setSse(state) {
   if (store.sse === state) return;
   store.sse = state;
   emit('sse', state);
+}
+
+// ---------- 판매용 모드 ----------
+// 켜져 있으면(기본) 비상업 모델(서버가 noncommercial로 표시)을 선택 목록에서 숨긴다. 생성 거부는 서버(vnlib/graphs.sale_check)가 한다
+export function saleMode() {
+  return (store.settings || {}).sale_mode !== false;
+}
+export const NC_MARK = '  ⛔ 비상업';
+export const NC_TIP = '비상업 모델: 결과물을 판매용 게임에 쓸 수 없습니다(시안용). 판매용 모드에서는 목록에서 숨겨집니다.';
+
+// ---------- 그림체(스타일) · 게임(프로젝트) ----------
+export async function loadStyles() {
+  try {
+    const r = await api('/api/styles', { silent: true });
+    store.styles = (r && r.styles) || {};
+    store.projects = (r && r.projects) || {};
+    if (store.style && !store.styles[store.style]) store.style = '';
+    if (store.project && !store.projects[store.project]) store.project = '';
+    emit('styles');
+  } catch (e) {
+    console.warn('스타일 로드 실패', e);
+  }
+}
+export function setStyle(v) {
+  store.style = v || '';
+  lsSet('vn.style', store.style);
+  emit('style');
+}
+export function setProject(v) {
+  store.project = v || '';
+  lsSet('vn.project', store.project);
+  const st = (store.projects[store.project] || {}).style;
+  if (st && store.styles[st]) setStyle(st); // 게임 프로필의 기본 그림체
+  emit('project');
+}
+/** 결과 목록 폴더: 게임을 골랐으면 <게임>/<폴더> (vnlib/graphs.py build의 project와 같은 규칙) */
+export function projectFolder(folder) {
+  return store.project ? `${store.project}/${folder}` : folder;
 }
 
 // ---------- 프리셋 / 설정 / 모델 ----------
@@ -299,6 +341,9 @@ export function sortedJobs() {
 
 /** 작업 제출. 성공 시 Job 반환, 실패 시 null(오류는 토스트로 알림) */
 export async function submitJob(spec, { quiet = false } = {}) {
+  spec = { ...spec };
+  if (spec.style === undefined && store.style) spec.style = store.style;
+  if (spec.project === undefined && store.project) spec.project = store.project;
   try {
     const r = await api('/api/jobs', { method: 'POST', body: spec, timeout: 60000 });
     const job = r && (r.job || (r.id ? r : null));

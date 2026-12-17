@@ -2855,8 +2855,8 @@ export async function createMotionPlayer(container) {
     scene.add(grid);
     const dist = (span * 0.55) / Math.tan(THREE.MathUtils.degToRad(FOV / 2));
     camera.near = dist / 100;
-    camera.far = dist * 100;
-    camera.position.set(center.x, center.y, center.z + dist);
+    camera.far = (dist + size.z) * 100;
+    camera.position.set(center.x, center.y, center.z + size.z / 2 + dist); // 앞뒤로 걷는 클립도 카메라 앞에 머물게
     controls.target.copy(center);
     controls.update();
     camera.updateProjectionMatrix();
