@@ -28,5 +28,12 @@
     "pos": "pixel art, retro game, limited palette, clean pixels, sharp edges",
     "neg": "blurry, gradient, anti-aliasing, 3d, realistic, photo",
     "note": "도트풍 그림(생성 탭). 진짜 도트(색 수·크기 고정)는 도트 탭에서 만드세요."
+  },
+  "real": {
+    "label": "실사",
+    "preset": "realvis",
+    "pos": "photo, photorealistic",
+    "neg": "anime, cartoon, illustration, drawing, 3d render",
+    "note": "사진 같은 실사(RealVisXL V5.0, 상업 이용 가능: openrail++). 캐릭터 태그보다 영어 문장이 잘 맞습니다."
   }
 }

@@ -60,6 +60,21 @@ export function presetSelect(o = {}) {
     if (onChange) onChange(value);
   });
   render();
+  // 프리셋을 정하는 그림체(「실사」 → realvis)를 고르면 따라 바꾸고, 다른 그림체로 가면 고르기 전 값으로 되돌린다
+  let beforeStyle = null;
+  on('style', () => {
+    const want = (store.styles[store.style] || {}).preset;
+    if (want && store.presets[want]) {
+      if (value === want) return;
+      if (beforeStyle === null) beforeStyle = value;
+      value = want;
+    } else if (beforeStyle !== null) {
+      value = beforeStyle;
+      beforeStyle = null;
+    } else return;
+    render();
+    if (onChange) onChange(value);
+  });
   return {
     el, select,
     get: () => value,

@@ -78,6 +78,16 @@ def test_style_preset_applies_and_missing_file_is_noop(tmp_path, monkeypatch):
     assert graphs.build(job, PRESETS, settings())["graph"] == plain["graph"]
 
 
+def test_real_style_uses_commercial_preset():
+    """「실사」 그림체는 RealVisXL 프리셋(openrail++, 판매 가능)을 고르고 판매용 모드에서도 통과한다"""
+    presets = config.load_presets()
+    assert config.load_styles()["real"]["preset"] == "realvis" and not config.preset_noncommercial(presets["realvis"])
+    b = graphs.build({"mode": "prompt", "prompt": "a knight in a castle", "count": 1, "seed": 3, "style": "real"},
+                     presets, settings(sale_mode=True))
+    assert b["preset"] == "realvis" and _texts(b)[0].startswith("photo, photorealistic")
+    assert any(n.get("inputs", {}).get("ckpt_name") == "RealVisXL_V5.0_fp16.safetensors" for n in b["graph"].values())
+
+
 def test_project_output_folder():
     job = {"mode": "prompt", "prompt": "1girl", "preset": "wai", "count": 1, "seed": 1}
     assert graphs.build(job, PRESETS, settings())["prefixes"][0].startswith("prompt/")
