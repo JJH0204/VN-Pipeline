@@ -8,7 +8,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SRC, MODELS = ROOT / "envs/src", ROOT / "models/motion"
 os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
-os.environ.setdefault("HF_HUB_CACHE", str(MODELS / "hf-cache/hub"))  # MoGe-2 weights
 os.environ.setdefault("SAM3D_DINOV3_DIR", str(SRC / "dinov3"))      # local clone: torch.hub's GitHub lookup hits the rate limit
 os.environ["PYOPENGL_PLATFORM"] = ""                                 # the repo defaults to EGL, which macOS lacks
 sys.path.insert(0, str(SRC / "sam-3d-body"))
@@ -16,7 +15,6 @@ sys.path.insert(0, str(SRC / "sam-3d-body"))
 import cv2, imageio.v2 as iio, numpy as np, torch  # noqa: E402
 from sam_3d_body import load_sam_3d_body, SAM3DBodyEstimator  # noqa: E402
 from tools.build_detector import HumanDetector  # noqa: E402
-from tools.build_fov_estimator import FOVEstimator  # noqa: E402
 from tools.vis_utils import visualizer  # noqa: E402
 
 # MPS has no float64: make pymomentum's skeleton-state backend default to float32.
@@ -58,16 +56,14 @@ def overlay(bgr, o, width=960):
     return cv2.resize(img, (width, round(h * width / w))) if w > width else img
 
 
-def estimate(video, out, pick=None, det_every=8, device="mps"):
+def estimate(video, out, focal_px, pick=None, det_every=8, device="mps"):
+    """focal_px: the camera focal length in pixels (motion/camera.py; no MoGe-2, it is non-commercial since 2026-12-11)."""
     dev = torch.device(device)
     model, cfg = load_sam_3d_body(str(MODELS / "sam-3d-body-dinov3/model.ckpt"), device=dev,
                                   mhr_path=str(MODELS / "mhr-assets/assets/mhr_model.pt"))
     det = HumanDetector(name="vitdet", device=torch.device("cpu"), path=str(MODELS / "detectors"))  # ViTDet hangs on MPS
-    fov = FOVEstimator(name="moge2", device=dev)
-    est = SAM3DBodyEstimator(sam_3d_body_model=model, model_cfg=cfg, human_detector=det, human_segmentor=None,
-                             fov_estimator=fov)
-    K, f = [], fov.get_cam_intrinsics  # fixed lens: reuse the first frame's intrinsics
-    fov.get_cam_intrinsics = lambda img, **k: K[0] if K else (K.append(f(img, **k)) or K[0])
+    est = SAM3DBodyEstimator(sam_3d_body_model=model, model_cfg=cfg, human_detector=det, human_segmentor=None)
+    K = None
     os.makedirs(out, exist_ok=True)
     box = margin = anchor = ref = None  # anchor: the last box a detection confirmed; ref: the person's colour signature
     for n, rgb in enumerate(iio.get_reader(video)):
@@ -104,7 +100,10 @@ def estimate(video, out, pick=None, det_every=8, device="mps"):
                 anchor = box[0].copy()
             if ref is None:  # nobody was detected in the first frame: the signature of the full-image box
                 ref = look(bgr, box[0])
-        outs = est.process_one_image(rgb, bboxes=box)
+        if K is None:  # fixed lens: one pinhole for the clip, principal point at the image centre
+            h, w = rgb.shape[:2]
+            K = torch.tensor([[[focal_px, 0, w / 2], [0, focal_px, h / 2], [0, 0, 1]]], dtype=torch.float32)
+        outs = est.process_one_image(rgb, bboxes=box, cam_int=K)
         if not outs:
             print(f"f{n:06d} no person (export repeats the previous frame)", flush=True)
             continue

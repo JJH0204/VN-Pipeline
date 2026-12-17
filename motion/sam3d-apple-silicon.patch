@@ -101,16 +101,3 @@ index e22652e..16d6239 100644
          self.model._initialize_batch(batch)
  
          # Handle camera intrinsics
-diff --git a/tools/build_fov_estimator.py b/tools/build_fov_estimator.py
-index c4cfabe..a49c431 100644
---- a/tools/build_fov_estimator.py
-+++ b/tools/build_fov_estimator.py
-@@ -37,7 +37,7 @@ def run_moge(model, input_image, device):
-     ).permute(2, 0, 1)
- 
-     # Infer w/ MoGe2
--    moge_data = model.infer(input_image)
-+    moge_data = model.infer(input_image, use_fp16=str(device) == "cuda")
- 
-     # get intrinsics
-     intrinsics = denormalize_f(moge_data["intrinsics"].cpu().numpy(), H, W)
