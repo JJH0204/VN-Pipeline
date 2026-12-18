@@ -159,6 +159,7 @@ def test_motion_clip_lists_inplace_footlock_variants(tmp_path, monkeypatch):
         (d / f"walk_{key}.motion.json").write_text(json.dumps({"cleanup": dict(c, fps=30, frames=10), "license": {"level": "ok"},
                                                                 "camera": {"focal_px": 1200.0, "source": "--focal-px"}}))
         (d / f"walk_{key}.fbx").write_bytes(b"x")
+        (d / f"walk_{key}.bvh").write_bytes(b"b")
     (tmp_path / "reference_tpose.fbx").write_bytes(b"t")
     m = motion.Motion(None, None, None)
     clip = m._clip(d)
@@ -168,6 +169,9 @@ def test_motion_clip_lists_inplace_footlock_variants(tmp_path, monkeypatch):
     assert v["strong_inplace_footlock"]["foot_lock"] and v["light_inplace"]["in_place"] and not v["light"]["in_place"]
     data, fname = asyncio.run(m.bundle("walk", "strong_inplace_footlock"))
     assert fname == "walk_strong_inplace_footlock_unity.zip" and data[:2] == b"PK"
+    import io, zipfile
+    names = set(zipfile.ZipFile(io.BytesIO(data)).namelist())
+    assert {f"walk_strong_inplace_footlock/walk_strong_inplace_footlock.{x}" for x in ("fbx", "bvh", "motion.json")} <= names
     with pytest.raises(ApiError):
         asyncio.run(m.bundle("walk", "../x"))
 
@@ -229,3 +233,26 @@ def test_motion_run_passes_focal_footlock_both(tmp_path, monkeypatch):
     assert not any(a.startswith(("--focal-px", "--both", "--foot-lock")) for a in args)
     with pytest.raises(ApiError):
         m._run_args(dict(body, focal_px=-3))
+
+
+def test_motion_export_with_symlinked_output(tmp_path, monkeypatch):
+    """output/이 심볼릭 링크(워크트리)여도 다시 내보내기 응답의 클립 정보가 만들어진다 (전에는 rel_posix ValueError → 500)"""
+    import asyncio
+    from studio import motion
+    real = tmp_path / "real"
+    (real / "motion/walk/frames").mkdir(parents=True)
+    (tmp_path / "output").symlink_to(real)
+    out = tmp_path / "output"
+    monkeypatch.setattr(motion, "OUT", out / "motion")
+    monkeypatch.setattr(motion, "OUTPUT_DIR", out)
+    d = out / "motion/walk"
+    (d / "source.json").write_text("{}")
+    (d / "frames/f000000.npz").write_bytes(b"")
+    (d / "walk_light.motion.json").write_text(json.dumps({"cleanup": {"fps": 30, "frames": 10}}))
+    (d / "walk_light.fbx").write_bytes(b"x")
+
+    async def fake_cli(args, timeout):
+        return 0, "ok", ""
+    monkeypatch.setattr(motion, "run_cli", fake_cli)
+    res = asyncio.run(motion.Motion(None, None, None).export("walk", {"smooth": "light"}))
+    assert res["clip"]["variants"][0]["fbx_url"] == "/files/motion/walk/walk_light.fbx"

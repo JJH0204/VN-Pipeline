@@ -648,7 +648,7 @@ WAI v17, 빠른 모드(832×1216, 28스텝), 같은 시드·프롬프트("maid �
   - 프로세스는 새 세션(`start_new_session`)으로 띄워 **취소·Studio 종료 때 프로세스 그룹째** SIGTERM(5초 뒤 SIGKILL) — bash → python → ffmpeg·Blender까지. 실패면 마지막 프레임 줄이 아닌 줄을 `error`로, 끝 40줄을 `log_tail`로.
 - `POST /api/motion/runs/cancel` → `{run}`(진행 중이 없으면 409).
 - `POST /api/motion/clips/{name}/export` `{smooth, in_place}` → `scripts/motion.sh export`(전역 lock, 5분 제한, 실측 3초) → `{ok, message, clip}`. 추정 중인 클립·프레임 없는 클립은 409.
-- `GET /api/motion/clips/{name}/bundle?smooth=` → zip `<이름>_<보정>_unity.zip`: `<이름>_<보정>/{.fbx, .motion.json, guide_audio.wav(있으면), reference_tpose.fbx, README.txt}`. README는 계획서 4단계 Unity 설정 + 이 클립의 출처 등급·사유·손 등급.
+- `GET /api/motion/clips/{name}/bundle?variant=<보정>[_inplace][_footlock]` → zip `<이름>_<변형>_unity.zip`: `<이름>_<보정>/{.fbx, .motion.json, .bvh, guide_audio.wav(있으면), reference_tpose.fbx, README.txt}`. README는 계획서 4단계 Unity 설정 + 이 클립의 출처 등급·사유·손 등급.
 - `DELETE /api/motion/clips/{name}` → 폴더째 `output/.trash/motion/<이름>`(있으면 `.날짜-시각`). 만드는 중이면 409.
 - 클립 항목: `{name, mtime, variants: [{smooth, in_place, frames, fps, mtime, fbx_url, json_url}], incomplete(내보낸 FBX 없음 — 취소·실패), running, src_url, audio_url, log_url, frames_url, fps, license{level, reasons}, hands{grade, over64_left, over64_right, median_box_px, person_height_px}, source, choreography, created}` — 등급·손 등급은 가장 최근 내보내기의 `.motion.json`.
 - 미리보기 파일(원본 구간 `src.mp4`, 오버레이 `frames/fNNNNNN.jpg`, FBX)은 기존 `/files/motion/…`(output/ 아래, 경로 탈출 차단, Range 지원)로 받는다.

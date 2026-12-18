@@ -39,7 +39,7 @@
     <tr><td>수평 이동: 제자리</td><td>수평 이동을 없앱니다. 카메라가 움직인 영상, 게임용 제자리 클립에 켭니다. Unity의 Bake Into Pose로는 수평 이동이 없어지지 않습니다.</td></tr>
     <tr><td>수평 이동: 둘 다</td><td>루트 모션판과 제자리판(<code>_inplace</code>)을 함께 만듭니다. 걷기·대기는 제자리판, 공격 스텝은 루트판을 씁니다.</td></tr>
     <tr><td>발 고정</td><td>디딘 발이 미끄러지면 켭니다. 디딘 동안 발을 제자리에 고정합니다. 파일 이름에 <code>_footlock</code>이 붙어 다른 판을 덮어쓰지 않습니다.</td></tr>
-    <tr><td>카메라 초점 거리 (고급)</td><td>체커보드로 잰 값(<code>python -m motion.camera</code>)을 픽셀로 넣습니다. 비우면 영상 옆 <code>takes.csv</code>의 focal_px, 그것도 없으면 화면 대각선(SAM 기본값). 클립 카드에 쓴 값과 출처가 보입니다.</td></tr>
+    <tr><td>카메라 초점 거리 (고급)</td><td>체커보드로 잰 값(<code>python -m motion.camera</code>)을 픽셀로 넣습니다. 비우면 화면 대각선(SAM 기본값). 촬영 폴더 <code>takes.csv</code>의 focal_px는 터미널(<code>scripts/motion.sh run</code>)에서만 읽습니다(Studio에 올린 영상은 따로 복사되어 그 옆에 takes.csv가 없음). 클립 카드에 쓴 값과 출처가 보입니다.</td></tr>
     <tr><td>힐 보정</td><td>댄서가 하이힐을 신은 영상에 켭니다. 발로 서 있는 프레임에서 뒤꿈치를 든 각도를 재서 모든 프레임의 발을 그만큼 평평하게 펴고, 몸을 힐 높이만큼 낮춥니다. 발가락은 바닥에 붙은 채로 둡니다. 운동화나 맨발 영상에는 끕니다.</td></tr>
     <tr><td>사람 다시 찾기 간격 (고급)</td><td>N프레임마다 사람을 다시 찾아 이어 붙입니다(기본 8). 혼자 나오는 영상은 0(첫 프레임만)이 조금 빠릅니다.</td></tr>
   </tbody>
@@ -69,7 +69,7 @@
 <h3 id="motion-clips">클립 카드</h3>
 <ul>
   <li><strong>[미리보기]</strong>: 왼쪽 원본 영상과 오른쪽 3D 뼈대가 <strong>같은 시간</strong>으로 움직입니다(재생·멈춤·이동). 3D는 끌어서 돌려 볼 수 있습니다. <strong>추적 오버레이</strong>를 켜면 추정한 몸을 원본에 겹친 그림이 보입니다.</li>
-  <li><strong>[Unity용 묶음]</strong>: <code>이름_보정.fbx</code>, 같은 이름의 <code>.motion.json</code>(출처·등급), <code>guide_audio.wav</code>(원본 소리, 있을 때), <code>reference_tpose.fbx</code>, 가져오기 설정을 적은 <code>README.txt</code>를 zip 하나로 받습니다.</li>
+  <li><strong>[Unity용 묶음]</strong>: <code>이름_보정.fbx</code>, 같은 이름의 <code>.motion.json</code>(출처·등급), 같은 동작의 <code>.bvh</code>(3ds Max Biped 등 다른 도구용), <code>guide_audio.wav</code>(원본 소리, 있을 때), <code>reference_tpose.fbx</code>, 가져오기 설정을 적은 <code>README.txt</code>를 zip 하나로 받습니다.</li>
   <li><strong>다른 보정으로 다시 내보내기</strong>: 추정은 다시 하지 않고 몇 초 만에 다른 보정·수평 이동·발 고정·힐 보정으로 FBX를 다시 만듭니다. 같은 보정은 덮어씁니다.</li>
   <li><strong>[삭제]</strong>: 클립 폴더째 <code>output/.trash/motion/</code>으로 옮깁니다(Finder에서 되살릴 수 있음). <strong>미완성</strong> 클립(취소·실패)은 [로그]로 원인을 보고 지우면 됩니다.</li>
 </ul>

@@ -88,7 +88,8 @@ def _last_line(text):
 def clip_dir(name):
     if not isinstance(name, str) or not NAME_RE.fullmatch(name):
         raise ApiError(400, "클립 이름은 글자·숫자·_ . - 만 쓸 수 있습니다 (60자 이하)")
-    d = safe_path(OUT, name)
+    safe_path(OUT, name)  # 검사만. 경로는 풀지 않은 OUT 기준 (output/이 심볼릭 링크여도 _clip의 rel_posix가 맞게)
+    d = OUT / name
     if not d.is_dir():
         raise ApiError(404, f"클립을 찾을 수 없습니다: {name}")
     return d
@@ -112,6 +113,7 @@ def readme(stem, meta):
 들어 있는 파일
 - {stem}.fbx: 애니메이션 (Humanoid, Mixamo식 뼈 이름, 손가락은 원본에 있을 때만)
 - {stem}.motion.json: 출처·등급·손 등급. FBX 옆에 같이 두세요 (영상을 만들 때 확인).
+- {stem}.bvh: 같은 동작의 BVH (3ds Max Biped·다른 DCC용, Unity에는 필요 없음).
 - guide_audio.wav: 원본 소리 (있을 때). Timeline 타이밍 맞추기용이며, 음원 권리는 따로입니다.
 - reference_tpose.fbx: 기준 T자세. 아바타를 만들 때 한 번만 쓰면 됩니다.
 
@@ -602,7 +604,7 @@ class Motion:
             m = json.loads(meta.read_text())
             buf = io.BytesIO()
             with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-                for p in (fbx, meta, d / "guide_audio.wav", ref):
+                for p in (fbx, meta, d / f"{stem}.bvh", d / "guide_audio.wav", ref):
                     if p.is_file():
                         z.write(p, f"{stem}/{p.name}")
                 z.writestr(f"{stem}/README.txt", readme(stem, m))

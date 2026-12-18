@@ -577,8 +577,8 @@ export function createMotionView() {
               </div>
               <div class="field">
                 <label for="mo-focal">카메라 초점 거리 (픽셀, 선택)</label>
-                <input type="number" id="mo-focal" data-ref="focal" min="50" max="100000" step="0.1" placeholder="비우면 takes.csv → SAM 기본값">
-                <div class="field-note">체커보드로 잰 값(<code>python -m motion.camera</code>)을 넣으면 몸 크기·거리 추정이 정확해집니다. 비우면 영상 옆 takes.csv의 focal_px, 그것도 없으면 화면 대각선을 씁니다.</div>
+                <input type="number" id="mo-focal" data-ref="focal" min="50" max="100000" step="0.1" placeholder="비우면 SAM 기본값 (화면 대각선)">
+                <div class="field-note">체커보드로 잰 값(<code>python -m motion.camera</code>)을 넣으면 몸 크기·거리 추정이 정확해집니다. 비우면 화면 대각선(SAM 기본값)을 씁니다. 촬영 폴더의 takes.csv는 터미널(<code>scripts/motion.sh run</code>)에서만 읽습니다 — 올린 영상은 따로 복사되어 그 옆에 takes.csv가 없습니다.</div>
               </div>
             </div>
           </details>
